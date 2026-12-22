@@ -55,7 +55,7 @@ class Gaps(unittest.TestCase):
     def test_foreign_account_alone_is_not_compulsory(self):
         pr = {"topics": {"foreign_broker": "yes"}}
         self.assertFalse(E.mandatory(2025, pr, E.assess(2025, pr, []), []))
-        self.assertTrue(E.maybe_mandatory(pr))
+        self.assertTrue(E.maybe_mandatory(2025, pr))
         self.assertTrue(E.mandatory(2025, pr, E.assess(2025, pr, []), [fx("cap_income", "ib.pdf", de_tax="no")]))
         hand = [fx("cap_income", "")]              # origin unknown: ask, do not claim
         self.assertFalse(E.mandatory(2025, pr, E.assess(2025, pr, []), hand))

@@ -4,6 +4,8 @@ __pycache__/
 # never commit tax data
 /data/
 /exports/
+/build/
+/dist/
 *.pdf
 *.heic
 *.jpg

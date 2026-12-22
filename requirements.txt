@@ -1,0 +1,4 @@
+pypdfium2>=5
+pillow>=11
+pi-heif>=1
+certifi

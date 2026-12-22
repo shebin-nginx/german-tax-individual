@@ -2,8 +2,8 @@
 import csv, html, io
 from collections import defaultdict
 from decimal import Decimal as D
-from . import engine as E, params as P
-from .catalog import C, NO_EFFECT
+from . import engine as E, rulebook
+from .catalog import NO_EFFECT, cats
 
 
 def person_name(pr, key):
@@ -37,7 +37,7 @@ def capital(R, pn, facts):
 
 
 def rows(year, pr, facts, res):
-    out = []
+    out, C = [], cats(rulebook.get(year))
     R = lambda form, person, field, value, proof="", note="": out.append({"form": form, "person": person, "field": field, "value": str(value), "proof": proof, "note": note})
     pn = lambda k: person_name(pr, k)
     people = ("A", "B") if E.married(pr) else ("A",)
@@ -51,6 +51,8 @@ def rows(year, pr, facts, res):
             R("Anlage N", pn(w), f"{e}: days travelled to work", j.get("office_days") or 0, "", f"{j.get('km') or 0} km one way" + (", by car" if j.get("car") else ""))
             if E.d(j.get("home_days")):
                 R("Anlage N", pn(w), f"{e}: home-office days (Tagespauschale)", j["home_days"])
+        if E.d(q.get("pension_free")) or q.get("pension_from"):
+            R("Anlage R", pn(w), "Pension started in / fixed tax-free amount", f"{q.get('pension_from') or '?'} / {q.get('pension_free') or '?'}")
         meal = res["work"].get(w, {}).get("parts", {}).get("Meal allowance on business trips")
         if meal:
             R("Anlage N", pn(w), "Meal allowances (Verpflegungspauschalen)", meal, "", "domestic rates; other rates abroad")
@@ -74,6 +76,11 @@ def rows(year, pr, facts, res):
     return out
 
 
+def basis(year):
+    r = rulebook.get(year)
+    return f"Tax rules for {year}, checked on {r.checked}." + ("" if r.final else f" The rules can still change: they were checked before {year} was over.")
+
+
 def to_csv(rs):
     b = io.StringIO()
     w = csv.writer(b, delimiter=";")
@@ -92,6 +99,7 @@ def to_html(year, rs, res, open_items):
     return f"""<!doctype html><meta charset=utf-8><title>Tax return {year}: entry sheet</title>
 <style>body{{font:13px/1.45 -apple-system,sans-serif;margin:32px;color:#1c2523}}table{{border-collapse:collapse;width:100%;margin:12px 0 28px}}td,th{{border-bottom:1px solid #d5dbd8;padding:5px 8px;text-align:left;vertical-align:top}}.n{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}</style>
 <h1>Tax return {year}: entry sheet</h1><p>Confirmed items only. {open_items} open item(s) are not in here. Estimate, not a tax bill and not tax advice.</p>
+<p>{e(basis(year))}</p>
 <h2>What to enter</h2><table><tr><th>Form<th>Person<th>Field<th>Value (EUR)<th>Proof<th>Note</tr>{t}</table>
 <h2>Calculation</h2><table>{c}<tr><th>Estimated {'refund' if E.d(res['refund']) >= 0 else 'payment due'}<th class=n>{abs(E.d(res['refund']))}<th><th></tr></table>
 {'<h2>Not covered or to check</h2><ul>' + w + '</ul>' if w else ''}"""

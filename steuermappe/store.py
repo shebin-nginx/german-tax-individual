@@ -1,28 +1,54 @@
-"""One JSON file per folder and tax year, readable only by this user. The tax folder itself is never changed."""
-import hashlib, json, os, tempfile, threading
+"""One JSON file per folder and tax year, readable only by this user. Files in the tax folder are only moved when the person asks for it (sorter.py)."""
+import hashlib, json, os, re, sys, tempfile, threading
 from pathlib import Path
 
-ROOT = Path(os.environ.get("STEUERMAPPE_HOME") or Path.home() / "Library/Application Support/Steuermappe")
+def home():
+    if os.environ.get("STEUERMAPPE_HOME"):
+        return Path(os.environ["STEUERMAPPE_HOME"])
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/Steuermappe"
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Steuermappe"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "steuermappe"
+
+
+ROOT = home()
 LOCK = threading.RLock()
 
 
 def _write(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(dir=path.parent)          # created 0600
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
 def _read(path):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf8"))
     except FileNotFoundError:
         return None
 
 
 def case_id(folder, year):
     return hashlib.sha256(f"{Path(folder).resolve()}|{year}".encode()).hexdigest()[:16]
+
+
+def read_json(kind, name):
+    return _read(ROOT / kind / f"{name}.json")
+
+
+def write_json(kind, name, obj):
+    with LOCK:
+        _write(ROOT / kind / f"{name}.json", obj)
+
+
+def cases(folder=None):
+    """Every saved tax year, or those of one folder."""
+    folder = folder and str(Path(folder).resolve())
+    out = [c for c in (_read(p) for p in (ROOT / "cases").glob("*.json")) if c and (not folder or c["folder"] == folder)]
+    return sorted(out, key=lambda c: c["year"])
 
 
 def load(cid):
@@ -42,36 +68,56 @@ def open_case(folder, year):
     with LOCK:
         c = load(cid)
         if not c:
-            # family data carries over from another year of any folder
-            old = sorted((x for x in recent() if x["year"] != year), key=lambda x: -x["year"])
-            prof = load(old[0]["id"])["profile"] if old and old[0]["folder"].rsplit("/", 1)[0] == folder.rsplit("/", 1)[0] else {}
-            c = {"id": cid, "folder": folder, "year": year, "runtime": "", "model": "", "profile": carry(prof), "docs": {}, "facts": [], "review": None}
-            save(c)
+            c = {"id": cid, "folder": folder, "year": year, "runtime": "", "model": "", "profile": {}, "docs": {}, "facts": [], "review": None}
+        if not c["profile"].get("status"):
+            old = nearest(folder, year)
+            if old:
+                c["profile"], c["carried"] = {**carry(old["profile"], year), **c["profile"]}, old["year"]
+        save(c)
         return c
 
 
-def carry(p):
+def nearest(folder, year):
+    """Family answers of the closest other year: from the same folder, or from a folder that differs only in the year (Tax/2024, Tax/2025).
+    Never from anybody else's folder."""
+    same = lambda f: re.sub(r"20\d\d", "#", f)
+    near = [c for c in cases() if c["year"] != year and c["profile"].get("status") and (c["folder"] == folder or ("#" in same(Path(folder).name) and same(c["folder"]) == same(folder)))]
+    return min(near, key=lambda c: (abs(c["year"] - year), -c["year"]), default=None)
+
+
+def carry(p, year):
+    """What usually stays the same from year to year. Days, months, amounts and yes/no answers are asked again."""
     p = json.loads(json.dumps(p))
     p.pop("topics", None)
-    p.pop("support", None)
+    p.pop("energy_year", None)
+    for s in p.get("support") or []:
+        for k in ("months", "own_income"):
+            s.pop(k, None)
     for w in ("A", "B"):
         for j in (p.get(w) or {}).get("jobs") or []:
-            for k in ("office_days", "home_days"):
+            for k in ("office_days", "home_days", "ticket"):
                 j.pop(k, None)
         for k in ("trip_days_8h", "trip_days_24h", "trip_days_travel"):
             (p.get(w) or {}).pop(k, None)
-    for c in p.get("children") or []:
-        c.pop("childcare", None)
+        for k in ("months", "trips"):
+            ((p.get(w) or {}).get("second_home") or {}).pop(k, None)
+    p["children"] = [c for c in p.get("children") or [] if str(c.get("birth") or "")[:4] <= str(year)]
+    for c in p["children"]:
+        for k in ("childcare", "months", "fees", "away_months"):
+            c.pop(k, None)
     return p
 
 
 def recent():
-    out = []
+    """Folders worked on, newest first."""
+    out = {}
     for p in (ROOT / "cases").glob("*.json"):
         c = _read(p)
         if c:
-            out.append({"id": c["id"], "folder": c["folder"], "year": c["year"], "t": p.stat().st_mtime})
-    return sorted(out, key=lambda x: -x["t"])[:8]
+            r = out.setdefault(c["folder"], {"folder": c["folder"], "years": [], "t": 0, "there": Path(c["folder"]).is_dir()})
+            r["years"] = sorted({*r["years"], c["year"]})
+            r["t"] = max(r["t"], p.stat().st_mtime)
+    return sorted(out.values(), key=lambda x: -x["t"])[:8]
 
 
 def cached(k):

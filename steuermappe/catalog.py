@@ -8,10 +8,17 @@ C = {
  "wage_commute_free": ("Employer commuting subsidy", "Job", "Anlage N", "§ 9(1) no. 4", "Lohnsteuerbescheinigung fields 17 and 18"),
  "pension_er": ("Pension insurance, employer share", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 2", "Lohnsteuerbescheinigung field 22"),
  "pension_ee": ("Pension insurance, employee share", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 2", "Lohnsteuerbescheinigung field 23"),
- "health_ee": ("Statutory health insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3", "Lohnsteuerbescheinigung field 25"),
+ "health_ee": ("Statutory health insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3", "Lohnsteuerbescheinigung field 25, as printed"),
+ "health_er": ("Employer subsidy to statutory health insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3", "Lohnsteuerbescheinigung field 24 a (Steuerfreie Arbeitgeberzuschüsse zur Krankenversicherung). It comes off again, so never leave it out"),
+ "care_er": ("Employer subsidy to private health or care insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3", "Lohnsteuerbescheinigung fields 24 b and 24 c, one item each"),
  "care_ee": ("Statutory care insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3", "Lohnsteuerbescheinigung field 26"),
  "unemp_ee": ("Unemployment insurance", "Insurance", "Anlage Vorsorgeaufwand", "§ 10(1) no. 3a", "Lohnsteuerbescheinigung field 27"),
- "severance": ("Severance or multi-year pay", "Job", "Anlage N", "§ 34", "Abfindung, Lohnsteuerbescheinigung field 10"),
+ "wage_pension": ("Employer or civil-service pension contained in the gross wage", "Pension", "Anlage N", "§ 19(2)", "Lohnsteuerbescheinigung field 8, Versorgungsbezüge"),
+ "severance": ("Severance or multi-year pay, on top of the gross wage", "Job", "Anlage N", "§ 34", "Abfindung, Lohnsteuerbescheinigung field 10"),
+ "severance_in": ("Severance contained in the gross wage", "Job", "Anlage N", "§ 34", "Lohnsteuerbescheinigung field 19: not taxed at the reduced rate by the employer, already contained in field 3"),
+ "trainer_income": ("Pay as a trainer, instructor or carer (Übungsleiter)", "Volunteering", "Anlage N / S", "§ 3 no. 26", "Übungsleiterpauschale, part-time work for a public or charitable body"),
+ "volunteer_income": ("Pay for other voluntary work (Ehrenamt)", "Volunteering", "Anlage N / S", "§ 3 no. 26a", "Ehrenamtspauschale"),
+ "loss_forward": ("Loss carried forward from earlier years", "Other income", "Anlage Sonstiges", "§ 10d", "notice of the tax office: Feststellung des verbleibenden Verlustvortrags"),
  "benefit": ("Parental, unemployment, sick or short-time pay", "Other income", "Hauptvordruck / Anlage N", "§ 32b", "Elterngeld, Arbeitslosengeld, Krankengeld, Mutterschaftsgeld, Kurzarbeitergeld (field 15)"),
  "self_profit": ("Self-employed or business profit", "Other income", "Anlage S / G + EÜR", "§§ 15, 18", "annual profit after costs"),
  "other_income": ("Occasional other income", "Other income", "Anlage SO", "§ 22 no. 3", "e.g. one-off commission, staking rewards"),
@@ -51,6 +58,7 @@ C = {
  "church_paid": ("Church tax paid directly", "Special expenses", "Anlage Sonderausgaben", "§ 10(1) no. 4", "via tax bill, not wage slip"),
  "church_refund": ("Church tax refunded", "Special expenses", "Anlage Sonderausgaben", "§ 10(4b)", "positive number"),
  "donation": ("Donations", "Special expenses", "Anlage Sonderausgaben", "§ 10b", "registered charities"),
+ "donation_party": ("Donations and fees to political parties", "Special expenses", "Anlage Sonderausgaben", "§ 34g, § 10b(2)", "registered political parties only"),
  "education_first": ("Own first degree or training", "Special expenses", "Anlage Sonderausgaben", "§ 10(1) no. 7", ""),
  # children
  "childcare": ("Childcare", "Children", "Anlage Kind", "§ 10(1) no. 5", "Kita, childminder, after-school; not food, lessons or sport"),
@@ -76,6 +84,17 @@ C = {
  "prepaid": ("Income tax prepayments", "Payments", "none (tax office knows)", "§ 36", "Einkommensteuer-Vorauszahlung"),
  "transfer_unclear": ("Money transfer, purpose unknown", "Ask", "", "", "transfer to a person or abroad without a clear purpose"),
  "flight_unclear": ("Flight or trip, purpose unknown", "Ask", "", "", "ticket without a clear work purpose"),
+ "office_income": ("Tax assessment: taxable income", "From the tax office", "", "", "Einkommensteuerbescheid: 'zu versteuerndes Einkommen'"),
+ "office_tax": ("Tax assessment: income tax", "From the tax office", "", "", "Einkommensteuerbescheid: 'festzusetzende Einkommensteuer' or 'Festgesetzt werden', before the wage tax is taken off"),
+ "office_soli": ("Tax assessment: solidarity surcharge", "From the tax office", "", "", "Einkommensteuerbescheid: Solidaritätszuschlag as set, before what was withheld is taken off. Leave out if 0"),
+ "office_church": ("Tax assessment: church tax", "From the tax office", "", "", "Einkommensteuerbescheid: Kirchensteuer as set, before what was withheld is taken off"),
  "private": ("Private, no tax effect", "No effect", "", "§ 12", "groceries, holidays, own rent"),
 }
-NO_EFFECT = {"private", "study_cost", "transfer_unclear", "flight_unclear"}
+# figures of a tax assessment: never part of the calculation, only compared with it
+OFFICE = {"office_income": "zve", "office_tax": "tax", "office_soli": "soli", "office_church": "churchtax"}
+NO_EFFECT = {"private", "study_cost", "transfer_unclear", "flight_unclear", *OFFICE}
+
+
+def cats(rules):
+    """All categories of a year, with the ones that belong to rules found later."""
+    return C | {"x_" + x["id"]: (x["label"], "New rules", x.get("form") or "see the law", x.get("law", ""), x.get("hint", "")) for x in rules.extra}

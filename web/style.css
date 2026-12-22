@@ -38,3 +38,9 @@ q{color:var(--mute)}progress{width:100%;accent-color:var(--acc)}
 .start{max-width:760px;margin:0 auto;padding:44px 24px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}#toast.show{opacity:1}
 @media(max-width:820px){.shell{display:block}nav{position:static;height:auto;border:0;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;gap:4px;padding:10px}nav .brand,nav .year{display:none}nav button{width:auto;white-space:nowrap}main{padding:18px 16px 60px}.fact .edit{grid-template-columns:1fr 1fr}}
+nav hr{border:0;border-top:1px solid var(--line);margin:12px 10px}nav .yearpick{padding:10px}nav select{min-height:34px}
+.btn.wrap{white-space:normal;text-align:left;overflow-wrap:anywhere}.btn.off{opacity:.5;pointer-events:none}.tall{max-height:380px;overflow:auto}
+table.files td:nth-child(2){min-width:140px}table.files td:nth-child(3){min-width:210px}td label.chk{min-height:0}
+details>summary{cursor:pointer;padding:7px 0}details.card>summary{font-weight:600;padding:0}.card>details{border-bottom:1px solid var(--line)}.card>details:last-child{border:0}
+.log{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:320px;overflow:auto;text-align:left}
+.bar[hidden]{display:none}

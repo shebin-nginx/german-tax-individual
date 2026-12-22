@@ -1,6 +1,6 @@
 """What is missing, what is doubtful, and what could still lower the tax. Plain rules, no AI."""
 from decimal import Decimal as D
-from . import engine as E, params as P
+from . import engine as E, rulebook
 from .guide import KAP
 
 # id, question, categories that prove it, what to look for
@@ -11,9 +11,12 @@ TOPICS = [
  ("benefits", "Did you receive parental, maternity, unemployment, sick or short-time pay?", ["benefit"], "the certificate from the paying office (Leistungsnachweis)"),
  ("business", "Did either of you have self-employed or business income?", ["self_profit"], "the profit calculation (EÜR)"),
  ("side_income", "Any other income: one-off commission, staking, renting out things, app or online sales as a business?", ["other_income", "self_profit"], "payout statements"),
- ("pension", "Did either of you receive a pension?", ["pension_income"], "the pension statement (Rentenbezugsmitteilung)"),
+ ("pension", "Did either of you receive a pension?", ["pension_income", "wage_pension"], "the pension statement (Rentenbezugsmitteilung) or the wage statement of the pension office"),
+ ("volunteer", "Were either of you paid for voluntary or part-time work as a trainer, instructor, carer or in a club?", ["trainer_income", "volunteer_income"], "the club's or organisation's payment statement"),
+ ("wage_allowance", "Did you have a tax allowance entered for your wage tax (Lohnsteuer-Ermäßigung), other than for children or disability?", [], ""),
+ ("losses", "Did the tax office carry forward a loss from an earlier year?", ["loss_forward"], "the notice on the remaining loss (Verlustfeststellungsbescheid)"),
  ("foreign_income", "Did either of you earn wages or rent outside Germany, or live abroad for part of the year?", [], ""),
- ("severance", "Did either of you receive severance pay?", ["severance"], "the wage statement and termination agreement"),
+ ("severance", "Did either of you receive severance pay?", ["severance", "severance_in"], "the wage statement and termination agreement"),
  ("transfers", "Did you send money to parents or other relatives you support?", ["support"], "bank transfer receipts and the official declaration of need (Unterhaltserklärung)"),
  ("flights", "Did you pay yourself for flights, trains or hotels for work?", ["work_travel", "double_travel"], "tickets plus something that shows the work purpose"),
  ("equipment", "Did you buy things you use for work (laptop, phone, desk, chair, books)?", ["work_equipment", "work_phone"], "invoices"),
@@ -22,10 +25,14 @@ TOPICS = [
  ("craft", "Did you pay for tradespeople, cleaning, gardening, or a yearly service charge (Nebenkosten)?", ["craftsman", "household", "minijob_home"], "invoices paid by bank transfer; tenants: the landlord's service charge statement"),
  ("energy", "Did you renovate your own home to save energy (heating, windows, insulation)?", ["energy"], "the contractor's certificate on the official form"),
  ("insurance", "Do you pay for liability, accident, disability or term life insurance, or a private or basic pension?", ["insurance_other", "ruerup", "riester", "health_private"], "the yearly insurance statements"),
- ("donations", "Did you donate or pay membership fees to a charity?", ["donation"], "donation receipts (up to 300 EUR a bank statement is enough)"),
+ ("donations", "Did you donate, or pay fees to a charity or a political party?", ["donation", "donation_party"], "donation receipts (up to 300 EUR a bank statement is enough)"),
  ("medical", "Did you pay for dentist, glasses, medicine, hospital or therapy yourselves?", ["medical"], "receipts and prescriptions"),
  ("church_direct", "Did you pay or get back church tax or income tax with a tax bill this year?", ["church_paid", "church_refund", "prepaid"], "the tax bill (Steuerbescheid) and prepayment notice"),
 ]
+
+
+def topics(rules):
+    return TOPICS + [("x_" + x["id"], x["question"], ["x_" + x["id"]], x.get("hint") or "proof of payment") for x in rules.extra if x.get("question")]
 
 
 def item(level, id, title, why, go):
@@ -34,7 +41,7 @@ def item(level, id, title, why, go):
 
 def missing(year, pr, facts, scanned):
     """facts: everything not rejected."""
-    out = []
+    out, p = [], rulebook.get(year)
     A = lambda *a: out.append(item(*a))
     has = lambda *cats: any(f["cat"] in cats for f in facts)
     if not scanned:
@@ -66,13 +73,13 @@ def missing(year, pr, facts, scanned):
                 if j.get("km") in (None, "") or j.get("office_days") in (None, ""):
                     A("must", f"km_{w}{n}", f"{lab}: distance and office days", "One-way km and days travelled give the commuting allowance.", "jobs")
                 if j.get("home_days") in (None, ""):
-                    A("should", f"ho_{w}{n}", f"{lab}: home-office days", f"{P.YEARS[year]['home_day']} EUR for each day worked mainly at home.", "jobs")
+                    A("should", f"ho_{w}{n}", f"{lab}: home-office days", f"{p['home_day']} EUR for each day worked mainly at home.", "jobs")
         if q["work"] in ("self", "both") and not has("self_profit"):
             A("must", f"self_{w}", f"Profit from self-employment missing for {nm}", "Needed for Anlage S or G.", "docs")
         dh = q.get("second_home") or {}
         if dh.get("active"):
             if not any(f["cat"] == "double_rent" for f in facts):
-                A("must", f"dh_{w}", "Rent of the second home is missing", "Contract and payments; up to 1,000 EUR a month.", "docs")
+                A("must", f"dh_{w}", "Rent of the second home is missing", f"Contract and payments; up to {p['second_home_cap']} EUR a month.", "docs")
             if not dh.get("trips"):
                 A("should", f"dht_{w}", "How many trips home from the second home?", "One a week counts.", "jobs")
     if pr.get("has_children") is None and not pr.get("children"):
@@ -86,13 +93,13 @@ def missing(year, pr, facts, scanned):
             continue
         if not c.get("tax_id"):
             A("should", f"kid_id_{n}", f"Have the tax ID of {nm} ready", "Anlage Kind asks for it. The app does not store the number.", "children")
-        if age <= 14 and not any(f["cat"] == "childcare" and f["person"] == me for f in facts) and c.get("childcare") != "no":
-            A("should", f"care_{n}", f"Childcare for {nm}?", f"Kita, childminder or after-school care: {int(P.YEARS[year]['childcare_pct'] * 100)}% counts, up to {P.YEARS[year]['childcare_cap']} EUR.", "children")
+        if age <= p["childcare_age"] and not any(f["cat"] == "childcare" and f["person"] == me for f in facts) and c.get("childcare") != "no":
+            A("should", f"care_{n}", f"Childcare for {nm}?", f"Kita, childminder or after-school care: {round(p['childcare_pct'] * 100)}% counts, up to {p['childcare_cap']} EUR.", "children")
         if age >= 18:
             if not c.get("education"):
                 A("must", f"edu_{n}", f"Was {nm} studying or in training?", "Over 18, a child only counts while in education (up to 25).", "children")
             elif not c.get("study_place"):
-                A("should", f"place_{n}", f"Where does {nm} study, and does the child live there?", f"Living away from home gives {P.YEARS[year]['training_allow']} EUR.", "children")
+                A("should", f"place_{n}", f"Where does {nm} study, and does the child live there?", f"Living away from home gives {p['training_allow']} EUR.", "children")
             if age > 25 and E.child_months(c):
                 A("must", f"old_{n}", f"{nm} is over 25", "Child benefit normally ends at 25. Set the months to 0 unless an exception applies.", "children")
         if (c.get("country") or "DE").upper() != "DE" and not c.get("factor"):
@@ -110,7 +117,7 @@ def missing(year, pr, facts, scanned):
             if not any(f["cat"] == "rent_interest" and f.get("ref") == ref for f in facts):
                 A("should", f"int_{ref}", f"{lab}: loan interest", "The bank's annual statement separates interest from repayment.", "docs")
     t = pr.get("topics") or {}
-    for id, q, cats, look in TOPICS:
+    for id, q, cats, look in topics(p):
         a = t.get(id)
         found = has(*cats)
         if id in ("foreign_broker", "depot"):
@@ -126,8 +133,27 @@ def missing(year, pr, facts, scanned):
             A("must", f"d_{id}", f"You said yes: {q[0].lower() + q[1:]}", f"No paper found. Look for {look}.", "docs")
     if any(f["cat"] in KAP and not f.get("de_tax") for f in facts):
         A("must", "de_tax", "Investment income: was German tax withheld?", "It decides which line of Anlage KAP applies and whether you must file.", "check")
+    for w in ("A", "B") if couple else ("A",):
+        q = pr.get(w) or {}
+        nm = q.get("name") or ("you" if w == "A" else "your spouse")
+        if any(f["cat"] == "pension_income" and f["person"] in (w, "joint") for f in facts):
+            if not q.get("pension_from"):
+                A("must", f"pfrom_{w}", f"Year the pension of {nm} started", "It decides which share is taxed.", "family")
+            elif int(E.d(q["pension_from"])) < year - 1 and not q.get("pension_free"):
+                A("should", f"pfree_{w}", f"Fixed tax-free pension amount of {nm}", "Rentenfreibetrag, on the last tax bill. It stays the same in euro for life.", "family")
+        if any(f["cat"] == "wage_pension" and f["person"] == w for f in facts) and not q.get("wage_pension_from"):
+            A("must", f"vfrom_{w}", f"Year the employer pension of {nm} started", "It decides the tax-free part.", "family")
+        if not q.get("birth_year"):
+            A("should", f"born_{w}", f"Year of birth of {nm}", "From 65 on there is an extra relief.", "family")
     if t.get("foreign_income") == "yes":
         A("must", "x_foreign", "Income earned abroad is not calculated here", "Tax treaties decide this (Anlage AUS, N-AUS, WA-ESt). Please get advice for this part.", "topics")
+    if pr.get("status") == "abroad" and not pr.get("support") and t.get("transfers") != "no":
+        A("must", "spouse_support", "Did you send money to your spouse abroad?", "Add your spouse under Money sent to relatives. You also need the yearly declaration of need (Unterhaltserklärung), signed by an authority there.", "support")
+    for x in pr.get("support") or []:
+        if (x.get("country") or "DE").upper() != "DE" and not x.get("factor"):
+            A("must", f"sg_{x.get('id')}", f"Country group for {x.get('name') or 'the person you support'}", "The maximum is cut to 3/4, 1/2 or 1/4 for some countries.", "support")
+        if not x.get("heads"):
+            A("should", f"heads_{x.get('id')}", f"How many people live in the household of {x.get('name') or 'the person you support'}?", "The money counts in equal parts for everybody living there.", "support")
     if t.get("transfers") == "yes" and not pr.get("support"):
         A("must", "support", "Who did you send money to?", "Relation, country and the person's own income decide how much counts.", "support")
     for cat, title, why in (("transfer_unclear", "money transfer(s) with unknown purpose", "Support for a relative counts. Gifts, savings and loans do not."),
@@ -147,7 +173,7 @@ def add(facts, cat, amount, **k):
 def savings(year, pr, facts, res):
     """Ideas with a number from re-running the calculation, never from the AI."""
     out = []
-    p = P.YEARS[year]
+    p = rulebook.get(year)
     base = D(res["refund"])
     gain = lambda fx, prof=pr: D(E.assess(year, prof, fx)["refund"]) - base
     law = lambda s: s
@@ -181,6 +207,9 @@ def savings(year, pr, facts, res):
         I(f"Medical costs: {res['medical_gap']} EUR below your own share", "Bundle treatments (glasses, dental work) in one year to get above it.", "§ 33")
     if res["insurance_room"]:
         I("Other insurance still counts for you", "Your health and care contributions are below the limit, so liability, accident and disability cover lower the tax.", "§ 10(4)", gain(add(facts, "insurance_other", 100)))
+    for x in p.extra:
+        if not have("x_" + x["id"]) and x["kind"] != "exempt":
+            I(f"New rule: {x['label']}", f"{x.get('what', '')} Example: 100 EUR paid.".strip(), x.get("law", ""), gain(add(facts, "x_" + x["id"], 100)))
     if not have("ruerup"):
         I("For next year: basic pension (Rürup)", "Example: 1,000 EUR paid in. The money is locked until retirement, so only if you want the pension anyway.", "§ 10(1) no. 2b", gain(add(facts, "ruerup", 1000)))
     return out

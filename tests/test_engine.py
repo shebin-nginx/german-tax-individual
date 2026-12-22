@@ -1,6 +1,6 @@
 import unittest, datetime as dt
 from decimal import Decimal as D
-from steuermappe import engine as E, params as P
+from steuermappe import engine as E, rulebook as R
 
 
 def f(cat, amount, person="A", **k):
@@ -14,8 +14,10 @@ def rec(res, key):
 class Tariff(unittest.TestCase):
     def test_zones_join_without_a_jump(self):
         """A typo in any coefficient would break the join between two zones."""
-        for y, (g, e2, e3, e4, *_r) in P.TARIFF.items():
-            for edge in (g, e2, e3, e4):
+        for y in R.years():
+            t = R.get(y)["tariff"]
+            for edge in (t["free"], *(z["to"] for z in t["zones"] if z["to"])):
+                edge = int(edge)
                 step = E.basic_tax(y, D(edge + 1)) - E.basic_tax(y, D(edge))
                 self.assertTrue(0 <= step <= 1, (y, edge, step))
 
@@ -28,20 +30,21 @@ class Tariff(unittest.TestCase):
         self.assertEqual(E.tariff(2025, D(100000), True), 2 * 10691)
 
     def test_unknown_year_is_refused(self):
-        with self.assertRaises(ValueError):
-            E.basic_tax(2027, D(50000))
-        with self.assertRaises(ValueError):
-            E.assess(2027, {}, [])
+        for y in (2017, 2035):
+            with self.assertRaises(ValueError):
+                E.basic_tax(y, D(50000))
+            with self.assertRaises(ValueError):
+                E.assess(y, {}, [])
 
 
 class Rules(unittest.TestCase):
     def test_own_burden_is_stepwise(self):
         # married, 2 children, 60,000: 2% of 15,340 + 3% of 35,790 + 4% of 8,870
-        self.assertEqual(E.own_burden(D(60000), True, 2), D("306.80") + D("1073.70") + D("354.80"))
+        self.assertEqual(E.own_burden(R.get(2025)["burden"], D(60000), True, 2), D("306.80") + D("1073.70") + D("354.80"))
 
     def test_commute_by_year(self):
-        self.assertEqual(E.km_cost(P.YEARS[2025], 30, 100), D("980"))    # (20*.30+10*.38)*100
-        self.assertEqual(E.km_cost(P.YEARS[2026], 30, 100), D("1140"))
+        self.assertEqual(E.km_cost(R.get(2025), 30, 100), D("980"))    # (20*.30+10*.38)*100
+        self.assertEqual(E.km_cost(R.get(2026), 30, 100), D("1140"))
 
     def test_lump_sum_then_actual(self):
         r = E.assess(2025, {"status": "single"}, [f("wage_gross", 50000)])
@@ -97,6 +100,31 @@ class Rules(unittest.TestCase):
         self.assertEqual(rec(r, "support_0"), -3024)
         r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-07-10")])
         self.assertEqual(rec(r, "support_0"), -1512)
+        pr["support"][0]["all_year"] = True
+        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-07-10")])
+        self.assertEqual(rec(r, "support_0"), -3024)
+        self.assertTrue(any("first payment" in x for x in r["warnings"]))
+
+    def test_support_is_split_by_heads(self):
+        pr = {"status": "abroad", "support": [{"id": "s1", "name": "Spouse", "factor": "0.25", "heads": 3}]}
+        r = E.assess(2025, pr, [f("wage_gross", 80000), f("support", 3000, ref="s1", date="2025-01-10")])
+        self.assertEqual(rec(r, "support_0"), -1000)
+
+    def test_children_outside_the_eu(self):
+        """No child benefit (§ 63(1)), so the allowance lowers the income tax; full amount if the other parent lives there too (§ 32(6))."""
+        kid = {"id": "k", "birth": "2015-01-01", "country": "IN", "factor": "0.25"}
+        w = [f("wage_gross", 80000)]
+        alone, none = E.assess(2025, {"status": "abroad", "children": [kid]}, w), E.assess(2025, {"status": "abroad"}, w)
+        self.assertEqual(rec(alone, "kidallow"), -(2 * 3336 // 4 + 2 * 1464 // 4))
+        self.assertEqual(D(none["zve"]) - D(alone["zve"]), 2400)
+        self.assertIsNone(rec(none, "kidallow"))
+        paid = E.assess(2025, {"status": "abroad", "children": [{**kid, "benefit": "yes"}]}, w)
+        self.assertEqual(paid["child_choice"], "child benefit better")
+
+    def test_voluntary_health_insurance_and_employer_subsidy(self):
+        """Field 25 holds the full contribution; the subsidy in field 24 comes off, and the 4% cut is taken from the rest."""
+        fx = [f("wage_gross", 70000), f("health_ee", 8000), f("health_er", 4000), f("care_ee", 1600), f("care_er", 800)]
+        self.assertEqual(rec(E.assess(2025, {}, fx), "health"), -(8000 - 160 + 1600 - 4800))
 
     def test_student_child_away(self):
         c = {"name": "K", "birth": "2004-01-01", "education": True, "away": True, "away_months": 12}

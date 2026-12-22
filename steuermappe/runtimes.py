@@ -5,7 +5,7 @@ shell, no web and no settings, and sees only a temporary folder with the page im
 """
 import json, os, re, subprocess, tempfile, urllib.request
 from pathlib import Path
-from .documents import tool
+from .documents import WINDOWS, run, tool
 
 OLLAMA = "http://127.0.0.1:11434"
 
@@ -24,25 +24,34 @@ def ollama_models():
 
 def available():
     out = []
-    c = tool("claude") or home_bin("claude")
+    c = program("claude")
     out.append({"id": "claude", "name": "Claude CLI", "ready": bool(c), "where": "Anthropic (cloud)",
-                "models": ["sonnet", "opus", "haiku"], "note": "Reads text and scans." if c else "Not installed."})
-    x = tool("codex") or home_bin("codex")
+                "models": ["sonnet", "opus", "haiku"], "note": "Reads text and scans." if c else "Not installed. Get it at claude.com/claude-code, start it once and log in."})
+    x = program("codex")
     ok, note = False, "Not installed."
     if x:
-        r = subprocess.run([x, "login", "status"], capture_output=True, text=True, timeout=15)
+        r = run([*x, "login", "status"], 15, text=True, encoding="utf8", errors="replace")
         ok = "not logged in" not in (r.stdout + r.stderr).lower() and r.returncode == 0
         note = "Reads text and scans." if ok else "Installed, not logged in. Run: codex login"
     out.append({"id": "codex", "name": "Codex CLI", "ready": ok, "where": "OpenAI (cloud)", "models": ["default"], "note": note})
     m = ollama_models()
-    out.append({"id": "ollama", "name": "Ollama", "ready": bool(m), "where": "this Mac only", "models": m,
+    out.append({"id": "ollama", "name": "Ollama", "ready": bool(m), "where": "this computer only", "models": m,
                 "note": "Private, but unreliable: in testing, qwen2.5:1.5b put Kita meals under care insurance and missed the childcare cost. Needs a much larger model." if m else "Not running or no model installed."})
     return out
 
 
-def home_bin(n):
-    p = Path.home() / ".local/bin" / n
-    return str(p) if p.exists() else None
+def program(name):
+    """Command to start a CLI, or None. On Windows npm installs a .cmd wrapper; cmd.exe would garble quotes in our
+    arguments, so the script or program behind it is started directly."""
+    p = tool(name)
+    if not p or not WINDOWS or Path(p).suffix.lower() == ".exe":
+        return [p] if p else None
+    shim = Path(p).with_suffix(".cmd")
+    m = re.search(r'"%(?:~dp0|dp0%)\\?([^"]+?\.(?:[cm]?js|exe))"', shim.read_text("utf8", "replace")) if shim.exists() else None
+    if not m:
+        return None
+    target = str(shim.parent / m[1].replace("\\", os.sep))
+    return [target] if target.lower().endswith(".exe") else [tool("node") or "node", target]
 
 
 def ask(runtime, model, system, prompt, schema, workdir=None, images=(), timeout=240):
@@ -57,7 +66,7 @@ def ask(runtime, model, system, prompt, schema, workdir=None, images=(), timeout
 
 def call(cmd, prompt, cwd, timeout):
     try:
-        return subprocess.run(cmd, input=prompt, capture_output=True, text=True, cwd=cwd, timeout=timeout)
+        return run(cmd, timeout, input=prompt, text=True, encoding="utf8", errors="replace", cwd=cwd)
     except subprocess.TimeoutExpired:
         raise RuntimeFailed(f"No answer within {timeout} seconds")
 
@@ -65,14 +74,17 @@ def call(cmd, prompt, cwd, timeout):
 def claude(model, system, prompt, schema, workdir, images, timeout):
     with tempfile.TemporaryDirectory() as empty:
         cwd = workdir or empty
-        cmd = [tool("claude") or home_bin("claude"), "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
+        cmd = [*(program("claude") or ["claude"]), "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
                "--output-format", "json", "--model", model or "sonnet", "--system-prompt", system, "--json-schema", json.dumps(schema)]
         if images:
             cmd += ["--tools", "Read", "--allowedTools", "Read"]
             prompt += "\n\nThe pages are images in the current folder. Read every one of them first: " + ", ".join(images)
         else:
             cmd += ["--tools", ""]
-        r = call(cmd, prompt, cwd, timeout)
+        return answer(call(cmd, prompt, cwd, timeout))
+
+
+def answer(r):
     try:
         o = json.loads(r.stdout)
     except ValueError:
@@ -82,6 +94,19 @@ def claude(model, system, prompt, schema, workdir, images, timeout):
     if not isinstance(o.get("structured_output"), dict):
         raise RuntimeFailed("The answer did not follow the required format")
     return o["structured_output"]
+
+
+def search(model, system, prompt, schema, timeout=300):
+    """One question with web search and nothing else. Used for news about bills; never sees anything of the user."""
+    with tempfile.TemporaryDirectory() as empty:
+        cmd = [*(program("claude") or ["claude"]), "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
+               "--model", model or "sonnet", "--system-prompt", system, "--json-schema", json.dumps(schema), "--tools", "WebSearch", "--allowedTools", "WebSearch"]
+        return answer(call(cmd, prompt, empty, timeout))
+
+
+def other(rt, model):
+    """A second reading should not make the same mistakes: another model where the runtime has one."""
+    return ("sonnet" if model == "opus" else "opus") if rt == "claude" else model
 
 
 def strict(s):
@@ -99,8 +124,8 @@ def strict(s):
 def codex(model, system, prompt, schema, workdir, images, timeout):
     with tempfile.TemporaryDirectory() as t:
         sf, of = Path(t) / "schema.json", Path(t) / "out.json"
-        sf.write_text(json.dumps(strict(schema)))
-        cmd = [tool("codex") or home_bin("codex"), "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+        sf.write_text(json.dumps(strict(schema)), "utf8")
+        cmd = [*(program("codex") or ["codex"]), "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                "--ignore-user-config", "--ignore-rules", "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
                "--disable", "plugins", "--disable", "browser_use", "-C", workdir or t, "--output-schema", str(sf), "-o", str(of)]
         if model and model != "default":
@@ -110,7 +135,7 @@ def codex(model, system, prompt, schema, workdir, images, timeout):
         r = call(cmd + ["-"], system + "\n\n" + prompt, workdir or t, timeout)
         if r.returncode or not of.exists():
             raise RuntimeFailed((r.stderr or r.stdout).strip()[-300:])
-        return loose_json(of.read_text())
+        return loose_json(of.read_text("utf8"))
 
 
 def ollama(model, system, prompt, schema, timeout):

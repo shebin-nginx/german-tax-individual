@@ -1,17 +1,17 @@
-"""Local web server. Listens on this Mac only and needs the key from the start link."""
-import argparse, concurrent.futures as cf, datetime as dt, json, secrets, subprocess, threading, uuid, webbrowser
+"""Local web server. Listens on this computer only and needs the key from the start link."""
+import argparse, concurrent.futures as cf, datetime as dt, json, os, secrets, subprocess, sys, threading, time, urllib.request, uuid, webbrowser
 from decimal import Decimal as D
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import re
 from urllib.parse import parse_qs, urlparse
-from . import documents, rates, engine, extract, gaps, guide, params, runtimes, store
-from .catalog import C, NO_EFFECT
+from . import documents, rates, engine, extract, gaps, guide, rulebook, runtimes, sorter, spec, store, update
+from .catalog import C, NO_EFFECT, OFFICE, cats
 
-WEB = Path(__file__).resolve().parent.parent / "web"
+WEB = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "web"
 KEY = secrets.token_urlsafe(24)
-JOBS = {}
-BLOCK = {"year", "currency", "duplicate", "payslip", "in_total", "changed", "labour"}      # not even in the draft until a person confirms
+JOBS = {}                   # folder id -> what is running for it
+SERVER = {}
+BLOCK = {"year", "currency", "duplicate", "payslip", "in_total", "changed", "labour", "overlap"}      # not even in the draft until a person confirms
 
 
 def usable(facts, confirmed):
@@ -36,14 +36,29 @@ def same_payment(a, b):
     return abs((x - y).days) <= (62 if bank[0] != bank[1] else 10)
 
 
-WAGE = ("wage_", "pension_", "health_ee", "care_ee", "unemp_ee")
+WAGE = ("wage_", "pension_", "health_e", "care_e", "unemp_ee")
+
+
+def overlap(live):
+    """Two wage certificates of one person for the same weeks: one may be contained in the other (change of payroll system)."""
+    slips = {}
+    for f in live:
+        if f.get("kind") == "annual_wage_statement" and f["cat"] == "wage_gross" and f.get("from") and f.get("to") and "duplicate" not in f["flags"]:
+            slips.setdefault(f["person"], []).append(f)
+    for fs in slips.values():
+        fs.sort(key=lambda f: (f["status"] != "ok", -engine.d(f["amount"])))
+        for n, f in enumerate(fs):
+            if any(k["doc"] != f["doc"] and k["from"] <= f["to"] and f["from"] <= k["to"] for k in fs[:n]):
+                for g in live:
+                    if g["doc"] == f["doc"] and g["status"] != "ok" and "duplicate" not in g["flags"]:
+                        g["flags"].append("overlap")
 
 
 def mark_duplicates(facts):
     """Flag money that is probably counted twice. Flagged items need a person's decision."""
     live = [f for f in facts if f["status"] != "no" and f["cat"] not in NO_EFFECT and f["doc"]]
     for f in facts:
-        f["flags"] = [x for x in f["flags"] if x not in ("duplicate", "payslip", "in_total", "labour")]
+        f["flags"] = [x for x in f["flags"] if x not in ("duplicate", "payslip", "in_total", "labour", "overlap")]
     # keep the accepted one, then the better proof: certificate, invoice, bank line
     rank = lambda f: (f["status"] != "ok", {"bank_statement": 2, "payslip": 2}.get(f.get("kind"), 1), f["doc"], f["date"])
     kept, used = [], set()
@@ -55,6 +70,7 @@ def mark_duplicates(facts):
                 f["flags"].append("duplicate")
         else:
             kept.append(f)
+    overlap(live)
     annual = {(f["cat"], f["person"]) for f in live if f.get("kind") == "annual_certificate"}
     for f in live:
         if f["status"] == "ok" or "duplicate" in f["flags"]:
@@ -67,84 +83,206 @@ def mark_duplicates(facts):
             f["flags"].append("in_total")
 
 
+def refresh(c):
+    """Things that depend on the rules of the year: a category that no longer exists must not stop the page."""
+    mine = cats(rulebook.get(c["year"]))
+    return [f for f in c["facts"] if f["cat"] in mine]
+
+
 def view(c):
-    y, pr, facts = c["year"], c["profile"], c["facts"]
+    y, pr, facts = c["year"], c["profile"], refresh(c)
     alive = [f for f in facts if f["status"] != "no"]
     res, draft = (engine.assess(y, pr, usable(facts, x)) for x in (True, False))
     why = engine.mandatory(y, pr, draft, alive)
-    job = JOBS.get(c["id"]) or {}
-    return {"case": c, "result": res, "draft": {k: draft[k] for k in ("refund", "zve")}, "open": sum(f["status"] == "new" for f in facts),
-            "missing": gaps.missing(y, pr, alive, bool(c["docs"])), "savings": gaps.savings(y, pr, usable(facts, False), draft),
-            "deadline": {**engine.deadline(y, bool(why)), "why": why, "maybe": [] if why else engine.maybe_mandatory(pr)}, "job": {k: job.get(k) for k in ("running", "done", "total", "stop")}}
+    r = rulebook.get(y)
+    f = sorter.load(sorter.fid(c["folder"])) or {"files": {}}
+    lost = [k for k, v in f["files"].items() if not v["years"] and v["group"] != "none" and not v.get("copy_of")]
+    miss = gaps.missing(y, pr, alive, bool(c["docs"]))
+    if lost:
+        miss.append(gaps.item("must", "no_year", f"{len(lost)} paper(s) in your folder have no tax year yet", ", ".join(lost[:4]) + ("..." if len(lost) > 4 else "") + ". Choose the year on the page Folder and years.", "folder"))
+    return {"case": {**c, "facts": facts}, "result": res, "draft": {k: draft[k] for k in ("refund", "zve")}, "open": sum(f["status"] == "new" for f in facts),
+            "missing": miss, "savings": gaps.savings(y, pr, usable(facts, False), draft), "office": office(facts, res),
+            "deadline": {**engine.deadline(y, bool(why)), "why": why, "maybe": [] if why else engine.maybe_mandatory(y, pr)}, "job": job_view(sorter.fid(c["folder"])),
+            "folder": sorter.fid(c["folder"]), "years": [{"year": x["year"], "id": x["id"]} for x in store.cases(c["folder"])],
+            "rules": {"checked": r.checked, "final": r.final, "early": r.early, "pending": len(r.pending), "basis": guide.basis(y)}}
 
 
-def scan(c, folder, runtime, model):
-    cid, year = c["id"], c["year"]
-    job = JOBS[cid]
-    try:
-        files, skipped = documents.listing(folder)
-        job.update(total=len(files))
+def office(facts, res):
+    """The tax office's own figures next to this calculation."""
+    mine = {"zve": res["zve"], **{l["key"]: l["amount"] for l in res["lines"]}}
+    out = []
+    for k, line in OFFICE.items():
+        fs = [f for f in facts if f["cat"] == k and f["status"] != "no"]
+        if fs:
+            theirs = engine.d(fs[-1]["amount"])
+            here = engine.d(mine.get(line) or 0)
+            out.append({"label": C[k][0].replace("Tax assessment: ", "").capitalize(), "office": str(theirs), "app": str(here), "diff": str(here - theirs)})
+    return out
+
+
+def job_view(fid):
+    j = JOBS.get(fid) or {}
+    return {k: j.get(k) for k in ("kind", "running", "done", "total", "stop", "text", "error")}
+
+
+def folder_view(fid):
+    x = sorter.load(fid)
+    if not x:
+        raise ValueError("Folder not found. Choose it again.")
+    have = {c["year"]: c for c in store.cases(x["folder"])}
+    count = {}
+    for f in x["files"].values():
+        for y in f["years"]:
+            if not f.get("copy_of") and f["group"] != "none":
+                count[y] = count.get(y, 0) + 1
+    ok, ys = set(rulebook.years()), []
+    for y in sorted({*count, *have}, reverse=True):
+        d = {"year": y, "files": count.get(y, 0), "rules": "ready" if y in ok else "look up" if update.possible(y) else "none"}
+        if y in have and y in ok:
+            c = have[y]
+            facts = refresh(c)
+            d.update(case=c["id"], read=sum(v["state"] == "read" for v in c["docs"].values()), open=sum(f["status"] == "new" for f in facts),
+                     refund=engine.assess(y, c["profile"], usable(facts, False))["refund"] if facts else None)
+        ys.append(d)
+    plan = sorter.plan(x)
+    return {"id": fid, "folder": x["folder"], "looked": x.get("looked"), "files": [{"file": k, **{a: v.get(a) for a in ("years", "group", "why", "sure", "by", "copy_of", "bad")}} for k, v in x["files"].items()],
+            "skipped": x.get("skipped") or [], "years": ys, "plan": [{"from": a, "to": b} for a, b in plan], "undo": len(x["moves"][-1]["pairs"]) if x["moves"] else 0,
+            "job": job_view(fid), "groups": {k: v[0] for k, v in sorter.GROUPS.items()}, "all_years": sorted(ok, reverse=True), "runtime": x.get("runtime") or "", "model": x.get("model") or ""}
+
+
+def work(fid, kind, fn):
+    """Run one long task per folder in the background."""
+    with store.LOCK:
+        if (JOBS.get(fid) or {}).get("running"):
+            raise ValueError("Still busy with this folder. Wait, or press Stop.")
+        job = JOBS[fid] = {"kind": kind, "running": True, "done": 0, "total": 0, "stop": False, "text": "", "error": ""}
+
+    def go():
+        try:
+            fn(job)
+        except Exception as e:
+            job["error"] = str(e)[:500] or type(e).__name__
+        finally:
+            job["running"] = False
+    threading.Thread(target=go, daemon=True).start()
+
+
+def look(fid, folder):
+    def go(job):
+        sorter.scan(folder, lambda d, t: job.update(done=d, total=t), lambda: job["stop"])
         with store.LOCK:
-            cur = store.load(cid)
-            cur["skipped"] = skipped
-            fresh = {documents.sha(Path(folder) / f): f for f in files if f not in cur["docs"]}
-            for gone in set(cur["docs"]) - set(files):
-                d = cur["docs"].pop(gone)
-                moved = fresh.get(d.get("sha"))
-                if moved:
-                    cur["docs"][moved] = d
-                    for f in cur["facts"]:
-                        f["doc"] = moved if f["doc"] == gone else f["doc"]
-                else:       # accepted items stay, but must be looked at again
-                    cur["facts"] = [f for f in cur["facts"] if f["doc"] != gone or f["status"] == "ok"]
-                    for f in cur["facts"]:
-                        if f["doc"] == gone:
-                            f.update(status="new", flags=sorted({*f["flags"], "changed"}))
-            store.save(cur)
-        first, lock = {}, threading.Lock()
+            sync(sorter.load(fid))
+    work(fid, "look", go)
 
-        def one(rel):
-            if job.get("stop"):
-                return
-            p, d, res = Path(folder) / rel, {}, None
-            try:
-                h = documents.sha(p)
-                with lock:
-                    twin = first.setdefault(h, rel)
-                d["sha"] = h
-                old = store.load(cid)["docs"].get(rel) or {}
-                if twin != rel:
-                    d.update(state="copy", summary=f"Same file as {twin}")
-                elif old.get("sha") == h and old.get("state") == "read" and old.get("by") == f"{runtime} {model}":
-                    return          # keep the person's decisions
-                else:
-                    k = extract.key(h, runtime, model)
-                    res = store.cached(k)
-                    if not res:
-                        res = extract.document(p, rel, year, runtime, model)
-                        store.cache(k, res)
-                    d.update(state="read", by=f"{runtime} {model}", doc_type=res["doc_type"], summary=res["summary"], pages=res["pages"], note=res["note"], scan=res["scan"])
-            except Exception as e:
-                d.update(state="failed", summary=str(e)[:300] or type(e).__name__)
-            finally:
-                with lock:
-                    job["done"] += 1
-            with store.LOCK:
-                cur = store.load(cid)
-                cur["docs"][rel] = d
-                if d["state"] != "failed":
-                    mine = [f for f in cur["facts"] if f["doc"] == rel]
-                    cur["facts"] = [f for f in cur["facts"] if f["doc"] != rel]
-                    was = (store.load(cid)["docs"].get(rel) or {}).get("sha")
+
+def belongs(f, year):
+    return not f.get("copy_of") and f["group"] != "none" and year in f["years"]
+
+
+def put(c, rel, sha, res, by, years):
+    """Take over the amounts of one paper into one tax year. What the person decided stays."""
+    was = c["docs"].get(rel) or {}
+    if was.get("sha") == sha and was.get("by") == by and was.get("state") == "read" and was.get("years") == years:
+        return
+    c["docs"][rel] = {"sha": sha, "state": "read", "by": by, "years": years, **{k: res.get(k) for k in ("doc_type", "summary", "pages", "note", "scan", "kind")}}
+    mine = [f for f in c["facts"] if f["doc"] == rel]
+    c["facts"] = [f for f in c["facts"] if f["doc"] != rel]
+    c["facts"] += extract.keep_decisions(mine, extract.to_facts(res, rel, sha, c["year"], c["profile"], years), bool(was) and was.get("sha") != sha)
+
+
+def sync(x):
+    """Make every tax year of the folder fit the current list of files: moved, renamed, deleted, or put into another year."""
+    where = {f["sha"]: rel for rel, f in sorted(x["files"].items()) if f["sha"] and not f.get("copy_of")}
+    for c in store.cases(x["folder"]):
+        for rel in list(c["docs"]):
+            d, f = c["docs"][rel], x["files"].get(rel)
+            if (not f or f.get("copy_of")) and d.get("sha") in where and where[d["sha"]] not in c["docs"]:      # moved or renamed outside the app
+                new = where[d["sha"]]
+                c["docs"][new] = c["docs"].pop(rel)
+                for k in c["facts"]:
+                    k["doc"] = new if k["doc"] == rel else k["doc"]
+                rel, f = new, x["files"][new]
+            if not f or f.get("copy_of"):       # gone: accepted items stay, but must be looked at again
+                c["docs"].pop(rel)
+                c["facts"] = [k for k in c["facts"] if k["doc"] != rel or k["status"] == "ok"]
+                for k in c["facts"]:
+                    if k["doc"] == rel:
+                        k.update(status="new", flags=sorted({*k["flags"], "changed"}))
+            elif not belongs(f, c["year"]):     # put into another year
+                c["docs"].pop(rel)
+                c["facts"] = [k for k in c["facts"] if k["doc"] != rel]
+        if c["runtime"]:                        # papers that were read before and belong here now
+            for rel, f in x["files"].items():
+                if belongs(f, c["year"]) and f["sha"]:
+                    res = store.cached(extract.key(f["sha"], c["runtime"], c["model"]))
                     if res:
-                        cur["facts"] += extract.keep_decisions(mine, extract.to_facts(res, rel, d["sha"], year, cur["profile"]), was != d["sha"])
-                    mark_duplicates(cur["facts"])
-                store.save(cur)
+                        put(c, rel, f["sha"], res, f"{c['runtime']} {c['model']}", f["years"])
+        mark_duplicates(c["facts"])
+        store.save(c)
 
-        with cf.ThreadPoolExecutor(1 if runtime == "ollama" else 3) as ex:
-            list(ex.map(one, files))
-    finally:
-        job["running"] = False
+
+def read(fid, years, runtime, model):
+    """Read every paper of the chosen years once, and papers without a year; then hand the amounts to their year."""
+    def go(job):
+        for y in sorted(years):
+            old = y in rulebook.years()
+            if not old or rulebook.get(y).early:
+                job["text"] = f"Looking up the tax rules for {y}"
+                u = update.run(y, runtime, model)
+                if u["error"] and not old:
+                    raise ValueError(u["error"])
+        x = sorter.load(fid)
+        with store.LOCK:
+            for y in years:
+                c = store.open_case(x["folder"], y)
+                c["runtime"], c["model"] = runtime, model
+                store.save(c)
+            sync(x)
+        by = f"{runtime} {model}"
+        todo = [(rel, f) for rel, f in x["files"].items() if not f.get("copy_of") and f["group"] != "none" and (set(f["years"]) & set(years) or not f["years"])]
+        todo.sort(key=lambda t: bool(t[1]["years"]))        # papers without a year first
+        job.update(total=len(todo), text="Reading the papers")
+
+        def one(it):
+            rel, f = it
+            if job["stop"]:
+                return
+            res, err = None, ""
+            try:
+                p = Path(x["folder"]) / rel
+                h = documents.sha(p)
+                k = extract.key(h, runtime, model)
+                res = store.cached(k)
+                if not res:
+                    res = extract.document(p, rel, runtime, model)
+                    store.cache(k, res)
+            except Exception as e:
+                h, err = f["sha"], str(e)[:300] or type(e).__name__
+            with store.LOCK:
+                now = sorter.load(fid)
+                g = now["files"].get(rel)
+                if g and res:
+                    seen, g["sha"] = res.get("years") or [], h
+                    if g["by"] == "look" and seen and (not g["sure"] or not g["years"]):
+                        g.update(years=seen, by="ai", sure=True, why="The AI read it", group=res["group"] if res.get("group") in sorter.GROUPS else g["group"])
+                    elif g["by"] == "look" and seen and not set(seen) & set(g["years"]):
+                        g.update(sure=False, why=f"{g['why']}, but the AI says {', '.join(map(str, seen))}. Please check")
+                    sorter.save(now)
+                for c in store.cases(x["folder"]):
+                    if c["year"] not in years or not g:
+                        continue
+                    if err and (belongs(g, c["year"]) or not g["years"]):
+                        c["docs"][rel] = {"sha": h, "state": "failed", "summary": err}
+                    elif res and belongs(g, c["year"]):
+                        put(c, rel, h, res, by, g["years"])
+                        mark_duplicates(c["facts"])
+                    elif rel in c["docs"] and c["docs"][rel]["state"] == "failed":
+                        c["docs"].pop(rel)
+                    store.save(c)
+                job["done"] += 1
+        with cf.ThreadPoolExecutor(1 if runtime == "ollama" else 4) as ex:
+            list(ex.map(one, todo))
+    work(fid, "read", go)
 
 
 # ---- actions ---------------------------------------------------------------
@@ -155,25 +293,178 @@ def need(b):
     return c
 
 
+def reader(b):
+    rt = next((r for r in runtimes.available() if r["id"] == b.get("runtime")), None)
+    if not rt or not rt["ready"]:
+        raise ValueError(f"{b.get('runtime')} is not ready: {rt['note'] if rt else 'unknown'}")
+    if b.get("model") not in rt["models"]:
+        raise ValueError("Unknown model")
+    return b["runtime"], b["model"]
+
+
 def a_start(b):
-    return {"runtimes": runtimes.available(), "years": sorted(params.YEARS, reverse=True), "recent": store.recent(),
-            "deadlines": params.DEADLINES, "today": dt.date.today().isoformat(), "checked": params.CHECKED}
+    ys = rulebook.years()
+    return {"runtimes": runtimes.available(), "years": ys, "recent": store.recent(), "today": dt.date.today().isoformat(),
+            "deadlines": {y: rulebook.get(y).dates for y in ys}, "place": {"darwin": "Mac", "win32": "PC"}.get(sys.platform, "computer"), "app": SERVER.get("app", False)}
+
+
+def a_ping(b):
+    return {"steuermappe": True}
+
+
+def a_quit(b):
+    if any(j.get("running") for j in JOBS.values()) and not b.get("force"):
+        raise ValueError("The app is still working. Stop it first.")
+    threading.Timer(0.3, SERVER["server"].shutdown).start()
+    return {}
 
 
 def a_pick(b):
-    r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose the folder with your tax documents")'], capture_output=True, text=True)
-    return {"folder": r.stdout.strip()}
+    """The system's own window to choose a folder. If there is none, the person types the path."""
+    title = "Choose the folder with your tax documents"
+    try:
+        if sys.platform == "darwin":
+            r = documents.run(["osascript", "-e", "activate", "-e", f'POSIX path of (choose folder with prompt "{title}")'], 600)
+        elif sys.platform == "win32":
+            ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;$o=New-Object System.Windows.Forms.Form -Property @{TopMost=$true};"
+                  f"$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='{title}';if($d.ShowDialog($o) -eq 'OK'){{$d.SelectedPath}}")
+            r = documents.run(["powershell", "-NoProfile", "-STA", "-Command", ps], 600)
+        else:
+            z, k = documents.tool("zenity"), documents.tool("kdialog")
+            if not z and not k:
+                return {"folder": "", "manual": True}
+            r = documents.run([z, "--file-selection", "--directory", f"--title={title}"] if z else [k, "--getexistingdirectory", str(Path.home())], 600)
+        return {"folder": r.stdout.decode("utf8", "replace").strip(), "manual": False}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"folder": "", "manual": True}
 
 
 def a_open(b):
-    f, y = Path(str(b["folder"])).expanduser(), int(b["year"])
-    if not f.is_dir():
+    """Choose a folder: look through it (no AI) and suggest a year and a group for every file."""
+    raw = str(b["folder"]).strip().strip('"')
+    f = Path(raw).expanduser()
+    if not raw or not f.is_dir():
         raise ValueError("This folder does not exist")
-    if y not in params.YEARS:
-        raise ValueError(f"No verified tax amounts for {y}")
-    c = store.open_case(f, y)
-    ok, sk = documents.listing(f)
-    return {**view(c), "files": len(ok), "skipped": sk}
+    f = f.resolve()
+    if f in (Path.home().resolve(), Path(f.anchor)):
+        raise ValueError("Choose the folder with your tax papers, not the whole disk or home folder")
+    fid = sorter.fid(f)
+    if not sorter.load(fid):
+        sorter.save({"id": fid, "folder": str(f), "files": {}, "moves": [], "skipped": []})
+    if not (JOBS.get(fid) or {}).get("running"):
+        look(fid, str(f))
+    return folder_view(fid)
+
+
+def a_folder(b):
+    return folder_view(str(b["id"]))
+
+
+def change(b, fn):
+    """Change the folder record while nothing else works on it."""
+    fid = str(b["id"])
+    if (JOBS.get(fid) or {}).get("running"):
+        raise ValueError("Still busy with this folder. Wait, or press Stop.")
+    with store.LOCK:
+        x = sorter.load(fid)
+        if not x:
+            raise ValueError("Folder not found")
+        out = fn(x) or {}
+        sorter.save(x)
+        sync(x)
+    return {**folder_view(fid), **out}
+
+
+def a_assign(b):
+    """The person says which year(s) and group a file belongs to."""
+    def go(x):
+        for rel in b["files"]:
+            if rel not in x["files"]:
+                raise ValueError("File not found in the folder")
+            f = x["files"][rel]
+            sorter.assign(x, rel, b.get("years", f["years"]), b.get("group") or f["group"], "You chose this", "you")
+    return change(b, go)
+
+
+def a_sort(b):
+    """Move the files into their year folders. Only after the person has seen the list."""
+    return change(b, lambda x: {"sorted": sorter.apply(x)})
+
+
+def a_unsort(b):
+    return change(b, lambda x: {"sorted": sorter.undo(x)})
+
+
+def a_ask(b):
+    """Let the AI look at the files whose year is not certain."""
+    fid, (rt, model) = str(b["id"]), reader(b)
+
+    def go(job):
+        x = sorter.load(fid)
+        todo = [r for r, f in x["files"].items() if not f["sure"] and not f.get("copy_of") and f["by"] == "look"]
+        job.update(total=len(todo), text="Asking the AI for the year")
+
+        def one(rel):
+            if job["stop"]:
+                return
+            try:
+                a = extract.sort_one(Path(x["folder"]) / rel, rel, rt, model)
+            except Exception as e:
+                a = {"error": str(e)[:200]}
+            with store.LOCK:
+                now = sorter.load(fid)
+                if rel in now["files"]:
+                    f = now["files"][rel]
+                    if a.get("error"):
+                        f["why"] = a["error"]
+                    else:
+                        top = dt.date.today().year + 1
+                        sorter.assign(now, rel, [y for y in a["years"] if 2000 <= y <= top] or f["years"], a["group"], a["why"] or "The AI read it", "ai")
+                        f["sure"] = bool(a["years"]) or a["group"] == "none"
+                    sorter.save(now)
+                job["done"] += 1
+        with cf.ThreadPoolExecutor(1 if rt == "ollama" else 4) as ex:
+            list(ex.map(one, todo))
+        with store.LOCK:
+            now = sorter.load(fid)
+            now.update(runtime=rt, model=model)
+            sorter.save(now)
+            sync(now)
+    work(fid, "ask", go)
+    return folder_view(fid)
+
+
+def a_read(b):
+    """Read the papers of the ticked years."""
+    fid, (rt, model) = str(b["id"]), reader(b)
+    years = sorted({int(y) for y in b["years"]})
+    if not years:
+        raise ValueError("Tick at least one year")
+    no = [y for y in years if y not in rulebook.years() and not update.possible(y)]
+    if no:
+        raise ValueError(f"No tax rules for {', '.join(map(str, no))}. Rules exist from {min(rulebook.years())} to {max(rulebook.years())}.")
+    with store.LOCK:
+        x = sorter.load(fid)
+        x.update(runtime=rt, model=model)
+        sorter.save(x)
+    read(fid, years, rt, model)
+    return folder_view(fid)
+
+
+def a_case(b):
+    """Open one tax year of a folder, also without reading papers."""
+    x, y = sorter.load(str(b["id"])), int(b["year"])
+    if not x:
+        raise ValueError("Folder not found")
+    if y not in rulebook.years():
+        raise ValueError(f"There are no tax rules for {y} yet. Look them up on the page Tax rules.")
+    with store.LOCK:
+        c = store.open_case(x["folder"], y)
+        if not c["runtime"] and x.get("runtime"):
+            c["runtime"], c["model"] = x["runtime"], x["model"]
+            store.save(c)
+            sync(x)
+    return view(store.load(c["id"]))
 
 
 def a_view(b):
@@ -184,38 +475,65 @@ def a_profile(b):
     with store.LOCK:
         c = need(b)
         c["profile"] = b["profile"]
+        if c["profile"].pop("seen", None):
+            c.pop("carried", None)
         extract.rematch(c["facts"], c["profile"])
+        mark_duplicates(c["facts"])
         store.save(c)
-    return view(c)
-
-
-def a_scan(b):
-    with store.LOCK:
-        c = need(b)
-        if (JOBS.get(c["id"]) or {}).get("running"):
-            return view(c)
-        rt = next((r for r in runtimes.available() if r["id"] == b["runtime"]), None)
-        if not rt or not rt["ready"]:
-            raise ValueError(f"{b['runtime']} is not ready: {rt['note'] if rt else 'unknown'}")
-        if b.get("model") not in rt["models"]:
-            raise ValueError("Unknown model")
-        c["runtime"], c["model"] = b["runtime"], b["model"]
-        store.save(c)
-        JOBS[c["id"]] = {"running": True, "done": 0, "total": 0}
-    threading.Thread(target=scan, args=(c, c["folder"], b["runtime"], b["model"]), daemon=True).start()
     return view(c)
 
 
 def a_stop(b):
-    (JOBS.get(b.get("id")) or {})["stop"] = True
-    return view(need(b))
+    (JOBS.get(str(b.get("id"))) or {})["stop"] = True
+    return folder_view(str(b["id"]))
 
 
-def clean(f, b):
+# ---- tax rules ---------------------------------------------------------------
+def a_rules(b):
+    y = int(b["year"])
+    j = update.JOBS.get(y) or {}
+    out = {"year": y, "years": rulebook.years(), "possible": update.possible(y), "job": {k: j.get(k) for k in ("running", "error", "diff", "open")} | {"log": (j.get("log") or [])[-12:]}, "ready": False}
+    if y in rulebook.years():
+        r, raw = rulebook.get(y), rulebook.raw(y)
+        out.update(ready=True, checked=r.checked, final=r.final, early=r.early, by=raw.get("by") or "app", text=raw.get("text") or "", dates=r.dates, extra=raw.get("extra") or [], changes=raw.get("changes") or [],
+                   not_covered=raw.get("not_covered") or [], pending=raw.get("pending") or [], can_undo=rulebook.changed(y),
+                   values=[{"key": k, "law": f"§ {spec.PROVISIONS[s[0]][1]} {spec.PROVISIONS[s[0]][0]}", "title": spec.PROVISIONS[s[0]][2], "label": s[4], "kind": s[1], **{a: raw["values"][k].get(a) for a in ("v", "q", "u", "s", "n")}} for k, s in spec.S.items()])
+    return out
+
+
+def a_rules_update(b):
+    y = int(b["year"])
+    update.start(y, *reader(b))
+    return a_rules(b)
+
+
+def a_rules_stop(b):
+    (update.JOBS.get(int(b["year"])) or {})["stop"] = True
+    return a_rules(b)
+
+
+def a_rules_undo(b):
+    rulebook.undo(int(b["year"]))
+    update.JOBS.pop(int(b["year"]), None)
+    return a_rules(b)
+
+
+def a_rule_switch(b):
+    """Switch a rule that was found later on or off."""
+    y = int(b["year"])
+    raw = json.loads(json.dumps(rulebook.raw(y)))
+    for x in raw.get("extra") or []:
+        if x["id"] == b["rule"]:
+            x["on"] = bool(b["on"])
+    rulebook.save(raw)
+    return a_rules(b)
+
+
+def clean(f, b, known):
     for k in ("cat", "amount", "person", "date", "vendor", "note", "ref", "years", "status", "currency", "de_tax"):
         if k in b:
             f[k] = b[k]
-    if f["cat"] not in C:
+    if f["cat"] not in known:
         raise ValueError("Unknown category")
     if f["status"] == "ok" and f["cat"].endswith("_unclear"):
         raise ValueError("First choose what this payment was for")
@@ -235,17 +553,17 @@ def clean(f, b):
 def a_fact(b):
     with store.LOCK:
         c = need(b)
-        new = b["fact"]
+        new, known = b["fact"], cats(rulebook.get(c["year"]))
         f = next((x for x in c["facts"] if x["id"] == new.get("id")), None)
         if f:
             f.update({k + "_set": True for k in ("person", "ref") if k in new})
-            clean(f, new)
+            clean(f, new, known)
             extract.rematch([f], c["profile"])
             if "amount" in new:
                 f["flags"] = [x for x in f["flags"] if x not in ("amount", "unsure")]
         else:
             f = clean({"id": uuid.uuid4().hex[:12], "cat": "private", "amount": "0", "currency": "EUR", "person": "A", "date": "", "vendor": "", "note": "",
-                       "doc": "", "page": 0, "quote": "", "flags": [], "status": "ok", "ref": "", "de_tax": ""}, new)
+                       "doc": "", "page": 0, "quote": "", "flags": [], "status": "ok", "ref": "", "de_tax": ""}, new, known)
             c["facts"].append(f)
         if new.get("status") == "ok":
             f["flags"] = [x for x in f["flags"] if x != "changed"]
@@ -257,7 +575,7 @@ def a_fact(b):
 
 
 def a_convert(b):
-    """Convert to EUR at European Central Bank rates. Only the currency and dates leave this Mac."""
+    """Convert to EUR at European Central Bank rates. Only the currency and dates leave this computer."""
     c = need(b)
     f = next(x for x in c["facts"] if x["id"] == b["fact"])
     eur, note = rates.convert(f["currency"], engine.d(f["amount"]), f["date"], c["year"], f["cat"], f.get("kind"))
@@ -276,10 +594,14 @@ def a_confirm_clean(b):
 
 
 def a_show(b):
-    c = need(b)
+    c = need(b) if not b.get("folder") else {"folder": (sorter.load(str(b["folder"])) or {}).get("folder", "")}
     if b["file"] not in documents.listing(c["folder"])[0]:
         raise ValueError("File not found in the folder")
-    subprocess.run(["open", str(Path(c["folder"]) / b["file"])])
+    p = str(Path(c["folder"]) / b["file"])
+    if sys.platform == "win32":
+        os.startfile(p)
+    else:
+        documents.run(["open" if sys.platform == "darwin" else "xdg-open", p], 20)
     return {}
 
 
@@ -290,8 +612,8 @@ def a_review(b):
     pr = json.loads(json.dumps(c["profile"]))
     for q in [pr.get("A") or {}, pr.get("B") or {}, *(pr.get("children") or []), *(pr.get("support") or [])]:
         q.pop("name", None)           # names are not needed for this
-    tot = {}
-    for f in c["facts"]:
+    tot, C = {}, cats(rulebook.get(c["year"]))
+    for f in refresh(c):
         if f["status"] != "no":
             k = (f["cat"], f["person"])
             tot[k] = tot.get(k, D(0)) + engine.d(f["amount"])
@@ -307,13 +629,14 @@ def a_review(b):
 
 def a_guide(b):
     c = need(b)
-    fx = usable(c["facts"], True)
+    fx = usable(refresh(c), True)
     return {"rows": guide.rows(c["year"], c["profile"], fx, engine.assess(c["year"], c["profile"], fx))}
 
 
 def a_catalog(b):
-    return {"cats": {k: {"label": v[0], "group": v[1], "form": v[2], "law": v[3], "hint": v[4]} for k, v in C.items()},
-            "topics": [{"id": t[0], "q": t[1], "look": t[3]} for t in gaps.TOPICS]}
+    R = rulebook.get(int(b["year"]))
+    return {"cats": {k: {"label": v[0], "group": v[1], "form": v[2], "law": v[3], "hint": v[4]} for k, v in cats(R).items()},
+            "topics": [{"id": t[0], "q": t[1], "look": t[3]} for t in gaps.topics(R)]}
 
 
 ACTIONS = {k[2:]: v for k, v in globals().items() if k.startswith("a_") and callable(v)}
@@ -348,11 +671,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/" and secrets.compare_digest(q.get("key", ""), KEY) and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}":
             return self.send(303, "", extra=[("Set-Cookie", f"sm{self.server.server_port}={KEY}; HttpOnly; SameSite=Strict; Path=/"), ("Location", "/")])
         if not self.allowed():
-            return self.send(403, "Open the app with the link shown in the Terminal window.", "text/plain")
+            return self.send(403, "Start Steuermappe again to get a new link.", "text/plain")
         if u.path in ("/export.html", "/export.csv"):
             try:
                 c = need(q)
-                fx = usable(c["facts"], True)
+                fx = usable(refresh(c), True)
                 res = engine.assess(c["year"], c["profile"], fx)
                 rs = guide.rows(c["year"], c["profile"], fx, res)
                 if u.path.endswith("csv"):
@@ -367,6 +690,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         fn = ACTIONS.get(self.path.removeprefix("/api/"))
+        SERVER["last"] = time.monotonic()
         if not self.allowed() or "application/json" not in self.headers.get("Content-Type", ""):
             return self.send(403, '{"error":"Not allowed"}')
         if not fn:
@@ -376,29 +700,64 @@ class Handler(BaseHTTPRequestHandler):
             if n > 5_000_000:
                 raise ValueError("Request too large")
             self.send(200, json.dumps(fn(json.loads(self.rfile.read(n) or b"{}")), ensure_ascii=False))
-        except (ValueError, KeyError, runtimes.RuntimeFailed) as e:
+        except KeyError as e:
+            self.send(400, json.dumps({"error": f"Missing: {e}"}))
+        except (ValueError, runtimes.RuntimeFailed) as e:
             self.send(400, json.dumps({"error": str(e) or type(e).__name__}))
         except Exception as e:
             self.send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}))
 
 
-def main():
+def already():
+    """Link of a copy of the app that is running already."""
+    try:
+        r = store.read_json(".", "running")
+        q = urllib.request.Request(f"http://127.0.0.1:{int(r['port'])}/api/ping", b"{}", {"Content-Type": "application/json", "Cookie": f"sm{int(r['port'])}={r['key']}"})
+        with urllib.request.urlopen(q, timeout=2) as a:
+            if json.load(a).get("steuermappe"):
+                return f"http://127.0.0.1:{int(r['port'])}/?key={r['key']}"
+    except Exception:
+        return None
+
+
+def idle(server, minutes):
+    """An installed app has no window of its own: leave when no page has been open for a while."""
+    while True:
+        time.sleep(30)
+        if time.monotonic() - SERVER["last"] > minutes * 60 and not any(j.get("running") for j in [*JOBS.values(), *update.JOBS.values()]):
+            return server.shutdown()
+
+
+def main(app=False):
     a = argparse.ArgumentParser(description="Steuermappe: German tax return helper")
     a.add_argument("--port", type=int, default=8765)
     a.add_argument("--no-browser", action="store_true")
+    a.add_argument("--app", action="store_true", help="leave by itself when no page is open")
     o = a.parse_args()
+    app = app or o.app
+    link = already() if app else None
+    if link:
+        if not o.no_browser:
+            webbrowser.open(link)
+        return
     try:
         s = ThreadingHTTPServer(("127.0.0.1", o.port), Handler)
     except OSError:
         s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    SERVER.update(server=s, last=time.monotonic(), app=app)
+    store.write_json(".", "running", {"port": s.server_port, "key": KEY})
     link = f"http://127.0.0.1:{s.server_port}/?key={KEY}"
-    print(f"Steuermappe is running. Open:\n{link}\nPress Ctrl+C to stop.", flush=True)
+    if sys.stdout:
+        print(f"Steuermappe is running. Open:\n{link}\nPress Ctrl+C to stop.", flush=True)
     if not o.no_browser:
         webbrowser.open(link)
+    if app:
+        threading.Thread(target=idle, args=(s, 30), daemon=True).start()
     try:
         s.serve_forever()
     except KeyboardInterrupt:
         pass
+    (store.ROOT / "running.json").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
