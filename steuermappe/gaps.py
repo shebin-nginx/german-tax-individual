@@ -156,11 +156,11 @@ def missing(year, pr, facts, scanned):
             A("should", f"heads_{x.get('id')}", f"How many people live in the household of {x.get('name') or 'the person you support'}?", "The money counts in equal parts for everybody living there.", "support")
     if t.get("transfers") == "yes" and not pr.get("support"):
         A("must", "support", "Who did you send money to?", "Relation, country and the person's own income decide how much counts.", "support")
-    for cat, title, why in (("transfer_unclear", "money transfer(s) with unknown purpose", "Support for a relative counts. Gifts, savings and loans do not."),
-                            ("flight_unclear", "flight(s) or trip(s) with unknown purpose", "Work trips and weekly trips home from a second home count. Holidays do not.")):
+    for cat, title, why in (("transfer_unclear", ("money transfer", "money transfers"), "Support for a relative counts. Gifts, savings and loans do not."),
+                            ("flight_unclear", ("flight or trip", "flights or trips"), "Work trips and weekly trips home from a second home count. Holidays do not.")):
         k = [f for f in facts if f["cat"] == cat]
         if k:
-            A("must", cat, f"{len(k)} {title}", why, "check")
+            A("must", cat, f"{len(k)} {title[len(k) > 1]} with unknown purpose", why, "check")
     if pr.get("status") == "separated":
         A("should", "sep", "Did you still live together for part of the year?", "If yes, joint filing is allowed for that year: choose Married.", "family")
     return out

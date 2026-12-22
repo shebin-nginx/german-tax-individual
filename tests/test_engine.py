@@ -121,6 +121,12 @@ class Rules(unittest.TestCase):
         paid = E.assess(2025, {"status": "abroad", "children": [{**kid, "benefit": "yes"}]}, w)
         self.assertEqual(paid["child_choice"], "child benefit better")
 
+    def test_a_passed_law_is_mentioned_only_to_those_it_helps(self):
+        says = lambda **kid: any("Annual Tax Act 2026" in x for x in E.assess(2025, {"status": "married", "children": [{"id": "k", "birth": "2015-01-01", **kid}]}, [f("wage_gross", 80000)])["warnings"])
+        self.assertTrue(says(country="PL", factor="0.5"))
+        for kid in ({"country": "PL", "factor": "1"}, {"country": "IN", "factor": "0.25"}, {"country": "CH", "factor": "0.5"}, {}):
+            self.assertFalse(says(**kid), kid)
+
     def test_voluntary_health_insurance_and_employer_subsidy(self):
         """Field 25 holds the full contribution; the subsidy in field 24 comes off, and the 4% cut is taken from the rest."""
         fx = [f("wage_gross", 70000), f("health_ee", 8000), f("health_er", 4000), f("care_ee", 1600), f("care_er", 800)]

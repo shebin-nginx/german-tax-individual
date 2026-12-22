@@ -99,7 +99,7 @@ def view(c):
     lost = [k for k, v in f["files"].items() if not v["years"] and v["group"] != "none" and not v.get("copy_of")]
     miss = gaps.missing(y, pr, alive, bool(c["docs"]))
     if lost:
-        miss.append(gaps.item("must", "no_year", f"{len(lost)} paper(s) in your folder have no tax year yet", ", ".join(lost[:4]) + ("..." if len(lost) > 4 else "") + ". Choose the year on the page Folder and years.", "folder"))
+        miss.append(gaps.item("must", "no_year", f"{len(lost)} {'paper in your folder has' if len(lost) == 1 else 'papers in your folder have'} no tax year yet", ", ".join(lost[:4]) + ("..." if len(lost) > 4 else "") + ". Choose the year on the page Folder and years.", "folder"))
     return {"case": {**c, "facts": facts}, "result": res, "draft": {k: draft[k] for k in ("refund", "zve")}, "open": sum(f["status"] == "new" for f in facts),
             "missing": miss, "savings": gaps.savings(y, pr, usable(facts, False), draft), "office": office(facts, res),
             "deadline": {**engine.deadline(y, bool(why)), "why": why, "maybe": [] if why else engine.maybe_mandatory(y, pr)}, "job": job_view(sorter.fid(c["folder"])),
@@ -497,7 +497,8 @@ def a_rules(b):
         r, raw = rulebook.get(y), rulebook.raw(y)
         out.update(ready=True, checked=r.checked, final=r.final, early=r.early, by=raw.get("by") or "app", text=raw.get("text") or "", dates=r.dates, extra=raw.get("extra") or [], changes=raw.get("changes") or [],
                    not_covered=raw.get("not_covered") or [], pending=raw.get("pending") or [], can_undo=rulebook.changed(y),
-                   values=[{"key": k, "law": f"§ {spec.PROVISIONS[s[0]][1]} {spec.PROVISIONS[s[0]][0]}", "title": spec.PROVISIONS[s[0]][2], "label": s[4], "kind": s[1], **{a: raw["values"][k].get(a) for a in ("v", "q", "u", "s", "n")}} for k, s in spec.S.items()])
+                   moved=update.differences(rulebook.raw(y - 1), raw) if y - 1 in rulebook.years() else [],
+                   values=[{"key": k, "law": f"§ {spec.PROVISIONS[s[0]][1]} {spec.PROVISIONS[s[0]][0]}", "title": spec.PROVISIONS[s[0]][2], "label": spec.NAME[k], "kind": s[1], **{a: raw["values"][k].get(a) for a in ("v", "q", "u", "s", "n")}} for k, s in spec.S.items()])
     return out
 
 

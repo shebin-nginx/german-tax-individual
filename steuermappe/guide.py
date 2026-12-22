@@ -98,7 +98,7 @@ def to_html(year, rs, res, open_items):
     w = "".join(f"<li>{e(x)}</li>" for x in res["warnings"])
     return f"""<!doctype html><meta charset=utf-8><title>Tax return {year}: entry sheet</title>
 <style>body{{font:13px/1.45 -apple-system,sans-serif;margin:32px;color:#1c2523}}table{{border-collapse:collapse;width:100%;margin:12px 0 28px}}td,th{{border-bottom:1px solid #d5dbd8;padding:5px 8px;text-align:left;vertical-align:top}}.n{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}</style>
-<h1>Tax return {year}: entry sheet</h1><p>Confirmed items only. {open_items} open item(s) are not in here. Estimate, not a tax bill and not tax advice.</p>
+<h1>Tax return {year}: entry sheet</h1><p>Confirmed items only. {open_items} open {"item is" if open_items == 1 else "items are"} not in here. Estimate, not a tax bill and not tax advice.</p>
 <p>{e(basis(year))}</p>
 <h2>What to enter</h2><table><tr><th>Form<th>Person<th>Field<th>Value (EUR)<th>Proof<th>Note</tr>{t}</table>
 <h2>Calculation</h2><table>{c}<tr><th>Estimated {'refund' if E.d(res['refund']) >= 0 else 'payment due'}<th class=n>{abs(E.d(res['refund']))}<th><th></tr></table>

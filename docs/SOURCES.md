@@ -1,37 +1,40 @@
-# Sources (checked 2026-12-22)
+# Sources
 
-## Law
-- Income Tax Act (EStG), text in force: https://www.gesetze-im-internet.de/estg/ (§§ 7, 9, 9a, 10, 10c, 20, 21, 22, 23, 24b, 32, 32a, 32b, 32d, 33, 33a, 33b, 35a, 35c, 46, 66 were read directly). It shows **2026** amounts only.
-- Solidarity Surcharge Act §§ 3, 4: https://www.gesetze-im-internet.de/solzg_1995/
-- Fiscal Code §§ 149, 169: https://www.gesetze-im-internet.de/ao_1977/
+Checked on 2026-12-22.
 
-## Amounts for earlier years
-| Amount | Source |
+## Tax rules
+All amounts come from the official law text, gesetze-im-internet.de (Federal Ministry of Justice), and the Federal Law Gazette
+(recht.bund.de). The official site shows only the law of today. For past years the app uses dated copies of that same site in
+the Internet Archive. Every amount in `rules/<year>.json` has its own quote and link; the page **Tax rules** shows both.
+
+| Tax year | Main sources |
 |---|---|
-| Tariff 2022 to 2025 | https://www.finanz-tools.de/einkommensteuer/berechnung-formeln ; the tests also check that the zones join without a jump |
-| Child allowance 2022 to 2026 | https://www.bmbfsfj.bund.de/bmbfsfj/themen/familie/familienleistungen/freibetraege-fuer-kinder |
-| Child benefit and 2022 bonus | https://finanzamt.hessen.de/sites/finanzamt.hessen.de/files/2023-01/freibetraege_est_2022.pdf |
-| Solidarity surcharge limits | https://finanztip.de/solidaritaetszuschlag/ |
-| Pension contribution limits | https://www.lohnsteuer-kompakt.de/fag/2025/3297/voller_abzug_der_altersvorsorgeaufwendungen_ab_2025 |
-| 2023 changes (saver's allowance, training allowance, single parents) | https://www.bundestag.de/dokumente/textarchiv/2022/kw48-de-jahressteuergesetz-923122 |
-| Home-office allowance | https://www.haufe.de/steuern/steuerwissen-tipps/neuregelung-des-haeuslichen-arbeitszimmers-und-der-pauschalen_170_620524.html |
-| Commuting rates 2022 to 2025 | https://www.finanzamt.nrw.de/steuerinfos/privatpersonen/arbeitnehmende/werbungskosten/entfernungspauschale |
-| Private sale limit from 2024 | https://www.lohnsteuer-kompakt.de/steuerwissen/private-veraeusserungsgeschaefte-erhoehung-der-freigrenze-auf-1-000-euro/ |
-| 2026 changes | https://www.bundesfinanzministerium.de/Content/DE/Standardartikel/Themen/Steuern/das-aendert-sich-2026.html |
+| 2018 | [EStG of 2018-06-19](https://web.archive.org/web/20180619105819/https://www.gesetze-im-internet.de/estg/EStG.pdf), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [SolzG of 2018-01-27](https://web.archive.org/web/20180127102847/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [contribution ceilings 2018](https://www.gesetze-im-internet.de/svbezgrv_2018/index.html), [InvStG of 2018-11-15](https://web.archive.org/web/20181115095120/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2018-03-25](https://web.archive.org/web/20180325222142/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2018-12-25](https://web.archive.org/web/20181225051215/https://www.gesetze-im-internet.de/solzg_1995/__3.html) |
+| 2019 | [EStG of 2019-06-03](https://web.archive.org/web/20190603145416/https://www.gesetze-im-internet.de/estg/EStG.pdf), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [SolzG of 2019-09-14](https://web.archive.org/web/20190914092449/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [contribution ceilings 2019](https://www.gesetze-im-internet.de/svbezgrv_2019/index.html), [InvStG of 2020-02-06](https://web.archive.org/web/20200206145017/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStG of 2019-09-20](https://web.archive.org/web/20190920211056/https://www.gesetze-im-internet.de/estg/__66.html), [EStDV of 2018-12-25](https://web.archive.org/web/20181225043534/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2019-08-23](https://web.archive.org/web/20190823211456/https://www.gesetze-im-internet.de/solzg_1995/BJNR097500993.html) |
+| 2020 | [EStG of 2020-12-09](https://web.archive.org/web/20201209134512/https://www.gesetze-im-internet.de/estg/EStG.pdf), [EStG of 2021-01-16](https://web.archive.org/web/20210116150450/https://www.gesetze-im-internet.de/estg/EStG.pdf), [SolzG of 2019-09-14](https://web.archive.org/web/20190914092449/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2020](https://www.gesetze-im-internet.de/svbezgrv_2020/index.html), [InvStG of 2020-02-06](https://web.archive.org/web/20200206145017/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2020-09-24](https://web.archive.org/web/20200924093010/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2019-08-23](https://web.archive.org/web/20190823211456/https://www.gesetze-im-internet.de/solzg_1995/BJNR097500993.html) |
+| 2021 | [EStG of 2021-10-09](https://web.archive.org/web/20211009140614/https://www.gesetze-im-internet.de/estg/EStG.pdf), [SolzG of 2021-01-16](https://web.archive.org/web/20210116054043/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2021](https://www.gesetze-im-internet.de/svbezgrv_2021/index.html), [InvStG of 2021-05-12](https://web.archive.org/web/20210512023257/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2021-03-03](https://web.archive.org/web/20210303220222/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2021-07-27](https://web.archive.org/web/20210727213916/https://www.gesetze-im-internet.de/solzg_1995/__3.html) |
+| 2022 | [EStG of 2022-12-19](https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf), [SolzG of 2022-05-06](https://web.archive.org/web/20220506031304/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2022](https://www.gesetze-im-internet.de/svbezgrv_2022/index.html), [InvStG of 2023-12-08](https://web.archive.org/web/20231208230253/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2022-05-23](https://web.archive.org/web/20220523022553/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2022-01-21](https://web.archive.org/web/20220121010349/https://www.gesetze-im-internet.de/solzg_1995/__3.html) |
+| 2023 | [EStG of 2023-12-19](https://web.archive.org/web/20231219162530/https://www.gesetze-im-internet.de/estg/EStG.pdf), [SolzG of 2023-06-02](https://web.archive.org/web/20230602184035/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2023](https://www.gesetze-im-internet.de/svbezgrv_2023/index.html), [InvStG of 2023-12-08](https://web.archive.org/web/20231208230253/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2024-04-23](https://web.archive.org/web/20240423151023/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2023-01-13](https://web.archive.org/web/20230113201608/https://www.gesetze-im-internet.de/solzg_1995/__3.html) |
+| 2024 | [EStG of 2024-11-22](https://web.archive.org/web/20241122144315/https://www.gesetze-im-internet.de/estg/EStG.pdf), [BGBl. 2024 I no. 386](https://www.recht.bund.de/bgbl/1/2024/386/regelungstext.pdf?__blob=publicationFile), [SolzG of 2023-06-02](https://web.archive.org/web/20230602184035/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2024](https://www.gesetze-im-internet.de/svbezgrv_2024/index.html), [InvStG of 2024-12-19](https://web.archive.org/web/20241219224252/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2024-04-23](https://web.archive.org/web/20240423151023/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [SolzG of 2024-05-30](https://web.archive.org/web/20240530155654/https://www.gesetze-im-internet.de/solzg_1995/__3.html) |
+| 2025 | [EStG of 2025-08-30](https://web.archive.org/web/20250830191036/https://www.gesetze-im-internet.de/estg/EStG.pdf), [SolzG of 2023-06-02](https://web.archive.org/web/20230602184035/https://www.gesetze-im-internet.de/solzg_1995/__4.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2025](https://www.gesetze-im-internet.de/svbezgrv_2025/index.html), [InvStG of 2025-07-30](https://web.archive.org/web/20250730082533/https://www.gesetze-im-internet.de/invstg_2018/__20.html), [EStDV of 2024-04-23](https://web.archive.org/web/20240423151023/https://www.gesetze-im-internet.de/estdv_1955/__70.html), [BGBl. 2024 I no. 449](https://www.recht.bund.de/bgbl/1/2024/449/regelungstext.pdf?__blob=publicationFile) |
+| 2026 | [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [contribution ceilings 2026](https://www.gesetze-im-internet.de/svbezgrv_2026/index.html) |
+| 2027 | [official text of 2026-12-22](https://www.gesetze-im-internet.de/estg/), [BGBl. 2026 I no. 387](https://www.recht.bund.de/bgbl/1/2026/387/regelungstext.pdf?__blob=publicationFile) |
 
-Entered from general knowledge, not confirmed one by one: the 2/3 childcare share for 2022 to 2024 and the filing dates for past years.
-The estimate has not been compared with the official calculator (https://www.bmf-steuerrechner.de), which blocks automated access.
+Not printed in the law and therefore calculated:
+- The highest pension contribution is the ceiling of the miners' pension insurance times its rate (§ 10(3) EStG). The rate for 2018 is in
+  [BSV 2018](https://www.gesetze-im-internet.de/bsv_2018/__1.html), for 2019 in [§ 287 SGB VI](https://www.gesetze-im-internet.de/sgb_6/__287.html).
+- The share of pension contributions that counts, 2018 to 2022: 76 % in 2013 plus 2 points a year (§ 10(3) EStG).
+- Single parents, 2020 and 2021: 1,908 EUR plus 2,100 EUR (§ 24b(2) EStG).
 
-## Exchange rates
-- European Central Bank reference rates: https://data-api.ecb.europa.eu (only currency and dates are sent)
+## Laws under way on 2026-12-22
+- [Annual Tax Act 2026, Bundesrat paper 693/26](https://dserver.bundestag.de/brd/2026/0693-26.pdf): passed, not published in the gazette yet.
+- [Income tax reform 2027](https://www.bundestag.de/dokumente/textarchiv/2026/kw41-de-einkommensteuerreform-1217520): not passed. 2027 is
+  calculated with the amounts of 2026 until it is.
 
-## Deadlines
-- Voluntary return for 2022 must arrive by 31 December 2026: https://www.smartsteuer.de/online/blog/steuer-2022-bis-31-dezember-geld-zurueckholen/
-- Finance office NRW: https://www.finanzamt.nrw.de/steuerinfos/weitere-themen/steuererklaerung/abgabepflichten-und-fristen
-
-## Filing
-- Mein ELSTER (official, free): https://www.elster.de . No import of outside data: https://forum.elster.de/anwenderforum/forum/elster-webanwendungen/mein-elster/457766-daten-aus-wiso-nach-elster-zur-bearbeitung-übertragen (forum statement)
-- Sending from our own app needs the ERiC library, a developer account and a manufacturer ID, with no right to one: https://www.elster.de/eportal/infoseite/entwickler
-- Open-source ERiC examples: https://github.com/tech4germany/steuerlotse , https://github.com/quambene/taxel
-- Program comparison: https://www.finanztip.de/steuersoftware/ , https://www.test.de/Steuerprogramme-im-Test-5165521-0/
-- Country groups for support abroad: Finance Ministry letter "Ländergruppeneinteilung" for the tax year
+## Filing with other programs
+This app does not file. It prints a sheet with the values for each form.
+- [Mein ELSTER](https://www.elster.de): the official way, free.
+- WISO Steuer, CHECK24 Steuer, SteuerGo, smartsteuer, SteuerSparErklärung, Tax, Taxfix: compared by [Finanztip](https://www.finanztip.de/steuersoftware/),
+  [Stiftung Warentest](https://www.test.de/Steuerprogramme-im-Test-5165521-0/) and [Finanzfluss](https://www.finanzfluss.de/vergleich/steuerprogramm/).
+- Sending returns from an own program needs the [ERiC library of ELSTER](https://www.elster.de/eportal/infoseite/entwickler) and a manufacturer ID.
+  Open examples: [Steuerlotse](https://github.com/tech4germany/steuerlotse), [taxel](https://github.com/quambene/taxel).

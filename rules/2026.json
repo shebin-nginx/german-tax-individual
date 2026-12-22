@@ -1,7 +1,7 @@
 {
  "year": 2026,
  "checked": "2026-12-22",
- "by": "claude sonnet",
+ "by": "app",
  "text": "zuletzt geändert durch Art. 3 G v. 8.12.2026 I Nr. 371",
  "values": {
   "tariff": {
@@ -165,7 +165,7 @@
   "pension_cap": {
    "v": 30826,
    "q": "knappschaftlichen Rentenversicherung auf 124 800 Euro jährlich; knappschaftlichen Rentenversicherung 24,7 Prozent",
-   "u": "https://www.gesetze-im-internet.de/svbezgrv_2026/BJNR.html",
+   "u": "https://www.gesetze-im-internet.de/svbezgrv_2026/index.html",
    "s": "computed"
   },
   "other_ins_cap": {
@@ -1163,7 +1163,41 @@
   "voluntary": "2030-12-31"
  },
  "extra": [],
- "changes": [],
+ "changes": [
+  {
+   "title": "Work after the retirement age",
+   "what": "Wages up to 24,000 EUR a year are tax-free from the month after the regular retirement age. The employer usually leaves the amount out of the wage.",
+   "law": "§ 3 no. 21",
+   "q": "Einnahmen aus nichtselbständiger Arbeit nach § 19 Absatz 1 Satz 1 Nummer 1 bis zu einer Höhe von insgesamt 24 000 Euro im Jahr, soweit die Einnahmen für vom Steuerpflichtigen ab dem Folgemonat nach Erreichen der Regelaltersgrenze",
+   "u": "https://www.gesetze-im-internet.de/estg/__3.html",
+   "effect": "other"
+  },
+  {
+   "title": "Trade union dues",
+   "what": "They count in addition to the lump sum for work costs.",
+   "law": "§ 9a",
+   "q": "Beitragszahlungen an Gewerkschaften als Werbungskosten im Sinne des § 9 Absatz 1 Satz 3 Nummer 3 werden neben den Pauschbeträgen im Sinne des Satzes 1 berücksichtigt.",
+   "u": "https://www.gesetze-im-internet.de/estg/__9a.html",
+   "effect": "other"
+  },
+  {
+   "title": "Second home abroad for work",
+   "what": "At most 2,000 EUR a month for the home. There was no fixed limit before.",
+   "law": "§ 9(1) no. 5",
+   "q": "höchstens 1 000 Euro im Monat bei einer Unterkunft im Inland und höchstens 2 000 Euro im Monat bei einer Unterkunft im Ausland",
+   "u": "https://www.gesetze-im-internet.de/estg/__9.html",
+   "effect": "other"
+  }
+ ],
  "not_covered": [],
- "pending": []
+ "pending": [
+  {
+   "title": "Annual Tax Act 2026 (Jahressteuergesetz 2026)",
+   "status": "law",
+   "date": "2026-12-18",
+   "url": "https://dserver.bundestag.de/brd/2026/0693-26.pdf",
+   "for": "child_eea",
+   "what": "Passed on 18 December 2026, not published by 22 December. Once it is in force, children who live in another EU or EEA country get the full allowances, and a home sold because of a divorce can stay tax-free."
+  }
+ ]
 }

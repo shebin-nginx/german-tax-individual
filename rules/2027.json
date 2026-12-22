@@ -1,7 +1,7 @@
 {
  "year": 2027,
  "checked": "2026-12-22",
- "by": "claude sonnet",
+ "by": "app",
  "text": "zuletzt geändert durch Art. 3 G v. 8.12.2026 I Nr. 371",
  "values": {
   "tariff": {
@@ -163,9 +163,10 @@
    "s": "read"
   },
   "pension_cap": {
-   "v": "30826",
-   "s": "unproven",
-   "n": "Taken from 2026: www.gesetze-im-internet.de did not answer (404)"
+   "v": 32308,
+   "q": "in der knappschaftlichen Rentenversicherung auf 130 800 Euro jährlich; knappschaftlichen Rentenversicherung 24,7 Prozent",
+   "u": "https://www.recht.bund.de/bgbl/1/2026/387/regelungstext.pdf?__blob=publicationFile",
+   "s": "computed"
   },
   "other_ins_cap": {
    "v": 1900,
@@ -1162,20 +1163,42 @@
   "voluntary": "2031-12-31"
  },
  "extra": [],
- "changes": [],
- "not_covered": [],
+ "changes": [
+  {
+   "title": "Pension account for children",
+   "what": "The state pays 10 EUR a month into a pension contract for children from 6 to 17. It starts with children who turn 6 in 2026. The money is not taxable income.",
+   "law": "Frühstartrentengesetz",
+   "q": "Die Frühstartrente beträgt 10 Euro für jeden Monat, in dem der Anspruchsberechtigte die Voraussetzungen des § 1 Absatz 2 erfüllt",
+   "u": "https://www.recht.bund.de/bgbl/1/2026/371/regelungstext.pdf?__blob=publicationFile",
+   "effect": "other"
+  }
+ ],
+ "not_covered": [
+  {
+   "title": "New private pension saving",
+   "what": "Own contributions up to 1,800 EUR a year plus the state allowance can be deducted. Self-employed people can take part. Older contracts keep the old rules.",
+   "law": "§ 10a",
+   "q": "1 800 Euro zuzüglich der dafür nach Abschnitt XI zustehenden Zulage",
+   "u": "https://www.recht.bund.de/bgbl/1/2026/156/regelungstext.pdf?__blob=publicationFile",
+   "effect": "other",
+   "why": "The app does not calculate private pension saving (Riester)"
+  }
+ ],
  "pending": [
   {
-   "title": "Einkommensteuerreformgesetz 2027 (government bill, BT-Drs. 21/8235)",
-   "status": "Pending in the Bundestag; not passed. Cabinet approval 2 Sep 2026; first reading and referral to the Finance Committee 8 Oct 2026; Bundesrat opinion 16 Oct 2026; committee hearing 4 Nov 2026. I found no committee recommendation or final vote. Press reports say the coalition confirmed on 15 Dec 2026 that there will be no agreement this year. The Bundesrat must still approve it.",
-   "what": "Planned amounts from the draft, which may still change: basic allowance (Grundfreibetrag) EUR 12,348 to 12,564 in 2027 and 12,900 in 2028; child benefit EUR 259 to 267 a month; child allowance EUR 6,828 to 7,128; employee lump-sum deduction EUR 1,230 to 1,430; 45% rate from EUR 250,000 and 47% from EUR 280,000 of taxable income; tax credit for craftsman services cut from 20% to 15%, maximum EUR 1,",
-   "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw41-de-einkommensteuerreform-1217520"
+   "title": "Annual Tax Act 2026 (Jahressteuergesetz 2026)",
+   "status": "law",
+   "date": "2026-12-18",
+   "url": "https://dserver.bundestag.de/brd/2026/0693-26.pdf",
+   "for": "child_eea",
+   "what": "Passed on 18 December 2026, not published by 22 December. Once it is in force, children who live in another EU or EEA country get the full allowances, and a home sold because of a divorce can stay tax-free. For energy renovation started from 2027 the reduction is 5 % in each of three years, at most 10,000 EUR a year. Purchase contracts for rented homes get legal rules for splitting the price into land and building."
   },
   {
-   "title": "Jahressteuergesetz 2026 (BT-Drs. 21/8283)",
-   "status": "Passed by both chambers but, as far as I found, not yet published: Bundestag 12 Nov 2026, Bundesrat consent 18 Dec 2026 (BR-Drs. 693/26). It still needs signature and promulgation. I found no Bundesgesetzblatt citation, but I did not search the gazette exhaustively, so check recht.bund.de.",
-   "what": "Mostly technical changes, generally applying from assessment year 2027. For private persons: sale of a formerly self-occupied home after a separation can stay tax-free within the ten-year period under conditions (reported to apply to all open cases); new § 6f EStG on splitting real-estate purchase prices; according to reports, unreduced child allowances for children living in other EU/EEA states. ",
-   "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw46-de-jahressteuergesetz-1232588"
+   "title": "Income tax reform 2027 (Einkommensteuerreformgesetz 2027)",
+   "status": "bill",
+   "date": "2026-10-08",
+   "url": "https://www.bundestag.de/dokumente/textarchiv/2026/kw41-de-einkommensteuerreform-1217520",
+   "what": "Not passed. The draft plans for 2027: basic allowance 12,564 EUR, child benefit 267 EUR, child allowance 3,564 EUR per parent, lump sum for work costs 1,430 EUR, and only 15 % (at most 900 EUR) for tradespeople."
   }
  ]
 }

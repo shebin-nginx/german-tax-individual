@@ -56,7 +56,7 @@ function folderPage() {
     card("Who reads your papers?", readerPick(F, draw),
       h("div", { class: "row mt" }, btn(`Read ${n} papers of ${tick.size === 1 ? "this year" : `these ${tick.size} years`}`, async () => { if (!tick.size) return toast("Tick at least one year"); if (!mayRead(F)) return; setF(await api("read", { id: F.id, years: [...tick], runtime: F._rt, model: F._m })); draw(); }, "main" + (j.running ? " off" : "")), h("span", { class: "small mute" }, "Papers that were read before are not read again."))),
     card("Sort the files into folders",
-      h("p", {}, F.plan.length ? `${F.plan.length} of ${F.files.length} files are not in a folder for their year and kind. The app can move them, like ${F.plan[0].to}.` : "Every file whose year is certain already lies in the right folder."), copies ? h("p", { class: "small mute" }, `${copies} ${copies === 1 ? "file is an exact copy" : "files are exact copies"} of another one. ${copies === 1 ? "It counts" : "They count"} only once and ${copies === 1 ? "goes" : "go"} to the folder "duplicates". Nothing is deleted.`) : null,
+      h("p", {}, F.plan.length ? `${F.plan.length} of ${F.files.length} files ${F.plan.length === 1 ? "is" : "are"} not in a folder for ${F.plan.length === 1 ? "its" : "their"} year and kind. The app can move ${F.plan.length === 1 ? "it" : "them"}, like ${F.plan[0].to}.` : "Every file whose year is certain already lies in the right folder."), copies ? h("p", { class: "small mute" }, `${copies} ${copies === 1 ? "file is an exact copy" : "files are exact copies"} of another one. ${copies === 1 ? "It counts" : "They count"} only once and ${copies === 1 ? "goes" : "go"} to the folder "duplicates". Nothing is deleted.`) : null,
       h("div", { class: "row" }, F.plan.length ? btn(showPlan ? "Hide the list" : "Show what would move", () => { showPlan = !showPlan; draw(); }) : null, F.plan.length && showPlan ? btn(`Move ${F.plan.length} files`, async () => { showPlan = false; setF(await api("sort", { id: F.id })); draw(); }, "main") : null, F.undo ? btn(`Undo the last sorting (${F.undo} files)`, async () => { setF(await api("unsort", { id: F.id })); draw(); }) : null),
       showPlan ? h("div", { class: "scroll tall mt" }, h("table", {}, h("tr", {}, h("th", {}, "Now"), h("th", {}, "New place")), F.plan.map(p => h("tr", {}, h("td", {}, p.from), h("td", {}, p.to))))) : null),
     fileList()]];
@@ -79,6 +79,31 @@ async function toFolder(fid) { setF(await api("folder", { id: fid || F.id })); p
 /* ---- Tax rules ---- */
 let R = null, ruleTimer = null;
 const show = (v, kind) => kind === "eur" ? eur(v).replace(/\.00$/, "") : kind === "pct" ? `${+(Number(v) * 100).toFixed(2)}%` : kind === "bool" ? (v ? "yes" : "no") : typeof v === "object" ? null : String(v);
+// a short form for lists: the tax table by its basic allowance, child benefit by its monthly amounts
+const brief = (v, kind) => kind === "tariff" ? `tax-free up to ${show(v.free, "eur")}` : kind === "kindergeld" ? each(Array.isArray(v[0]) ? v[11] : v) : show(v, kind) ?? "table";
+const each = v => v.length === 1 ? `${show(v[0], "eur")} per child` : v.map(a => show(a, "eur")).join(" / ");
+// the tables of the law, for people
+function lawTable(v, kind) {
+  const E = x => show(x, "eur"), P = x => show(x, "pct"), years = Object.keys(v).sort(), t = (head, rows) => h("table", { class: "rates" }, h("tr", {}, head.map(x => h("th", {}, x))), rows.map(r => h("tr", {}, r.map(x => h("td", {}, x)))));
+  if (kind === "tariff") {
+    let from = v.free;
+    return t(["Taxable income above", "Tax on each further euro"], [[E(0), "0%"], ...v.zones.map(z => {
+      const lo = from, end = z.rate ? 0 : (2 * z.a * (z.to - lo) / 1e4 + Number(z.b)) / 1e4;
+      from = z.to;
+      return [E(lo), z.rate ? P(z.rate) : `rises from ${Math.round(z.b / 100)}% to ${Math.round(end * 100)}%`];
+    })]);
+  }
+  if (kind === "kindergeld") {
+    if (!Array.isArray(v[0])) return each(v);
+    const n = v.findIndex(m => String(m) !== String(v[0]));
+    return t(["", "1st / 2nd / 3rd / each further child"], n < 0 ? [["All year", each(v[0])]] : [[`Month 1 to ${n}`, each(v[0])], [`Month ${n + 1} to 12`, each(v[11])]]);
+  }
+  if (kind === "burden") return t(["Share of the income", `up to ${E(v.steps[0])}`, `up to ${E(v.steps[1])}`, "above"], [["Single", v.single], ["Couple", v.couple], ["1 or 2 children", v.kids], ["3 children or more", v.many]].map(([a, b]) => [a, ...b.map(P)]));
+  if (kind === "afa") return t(["Building completed", "Per year"], v.map((x, n) => [x.from ? `from ${x.from}` : `before ${v[n + 1].from}`, P(x.rate)]));
+  if (kind === "degrees" || kind === "levels") return t([kind === "levels" ? "Care level" : "Degree of disability", "Per year"], years.sort((a, b) => a - b).map(k => [k, E(v[k])]));
+  const n = Number(kind.slice(-1));          // cohort1, cohort2, cohort3: a value for life, set by the year it began
+  return t([n === 2 ? "Year after the 64th birthday" : "First year of the pension", ...(n === 1 ? ["Taxable share"] : ["Share", "At most", "Extra"].slice(0, n))], years.map(k => [k, ...[v[k]].flat().map((x, i) => i ? E(x) : P(x))]));
+}
 async function rulesPage(y) { R = await api("rules", { year: y || (R && R.year) || (S && S.case.year) || boot.years[0] }); page = "rules"; draw(); }
 function rules() {
   const r = R, now = Number(boot.today.slice(0, 4)), o = F || (R._o ??= boot._o ??= {}), ys = [...new Set([...boot.years, ...r.years, now, now + 1])].sort((a, b) => b - a);
@@ -95,12 +120,13 @@ function rules() {
     r.possible ? card(r.ready ? "Look for changes" : `Look up the rules for ${r.year}`, h("p", { class: "small mute" }, "The app downloads the official law text. Two AI readings must find the same amount in the same sentence, or the amount is not used. Nothing about you is sent."), readerPick(o, draw),
       h("div", { class: "row mt" }, r.job.running ? btn("Stop", async () => { R = await api("rules_stop", { year: r.year }); draw(); }) : btn(r.ready ? "Check the law now" : "Look up now", async () => { R = await api("rules_update", { year: r.year, runtime: o._rt, model: o._m }); draw(); }, "main")),
       r.job.log.length ? h("pre", { class: "log" }, r.job.log.join("\n")) : null, r.job.running ? h("progress", {}) : null, r.job.error ? h("p", { class: "neg" }, r.job.error) : null,
-      r.job.diff && r.job.diff.length ? h("ul", {}, r.job.diff.map(d => h("li", {}, `${d.label}: ${JSON.stringify(d.old)} → ${JSON.stringify(d.new)}`))) : null,
+      r.job.diff && r.job.diff.length ? h("ul", {}, r.job.diff.map(d => h("li", {}, `${d.label}: ${brief(d.old, d.kind)} → ${brief(d.new, d.kind)}`))) : null,
       r.job.open && Object.keys(r.job.open).length ? h("p", { class: "late small" }, `${Object.keys(r.job.open).length} amounts could not be proven and were taken from the year before. They are marked below.`) : null) : null,
     !r.ready ? null : [
     part("Announced, not in force yet", r.pending, p => h("li", {}, h("div", {}, h("h3", {}, p.title), h("div", { class: "small" }, p.what)), p.url ? src({ u: p.url }) : null)),
     part("New reliefs this app asks about", r.extra, x => h("li", {}, h("div", {}, h("h3", {}, x.label), h("div", { class: "small mute" }, `${x.law || ""} ${x.q || ""}`)), h("label", { class: "chk" }, h("input", { type: "checkbox", checked: x.on !== false, onchange: async e => { R = await api("rule_switch", { year: r.year, rule: x.id, on: e.target.checked }); draw(); } }), "Use"))),
     part(`What changed for ${r.year}`, r.changes, c => h("li", {}, h("div", {}, h("h3", {}, c.title), h("div", { class: "small" }, c.what), h("div", { class: "small mute" }, c.law)), c.u ? src(c) : null)),
+    r.moved.length ? card(null, h("details", {}, h("summary", {}, `${r.moved.length} amounts differ from ${r.year - 1}`), h("div", { class: "scroll" }, h("table", {}, r.moved.map(d => h("tr", {}, h("td", {}, d.label), h("td", { class: "n" }, brief(d.old, d.kind)), h("td", { class: "n" }, "→ ", brief(d.new, d.kind)))))))) : null,
     part("In the law, but not calculated by this app", r.not_covered, c => h("li", {}, h("div", {}, h("h3", {}, c.title), h("div", { class: "small" }, c.what), h("div", { class: "small mute" }, [c.law, c.why].filter(Boolean).join(". "))), c.u ? src(c) : null)),
-    card(`Amounts for ${r.year}`, Object.entries(laws).map(([t, vs]) => h("details", {}, h("summary", {}, t), h("div", { class: "scroll" }, h("table", {}, vs.map(v => h("tr", {}, h("td", {}, v.label, v.q ? h("div", { class: "small" }, h("q", {}, v.q)) : null, v.n ? h("div", { class: "small late" }, v.n) : null, src(v)), h("td", { class: "n" }, show(v.v, v.kind) ?? h("details", {}, h("summary", {}, "Table"), h("pre", { class: "log" }, JSON.stringify(v.v, null, 1)))))))))))]];
+    card(`Amounts for ${r.year}`, Object.entries(laws).map(([t, vs]) => h("details", {}, h("summary", {}, t), h("div", { class: "scroll" }, h("table", {}, vs.map(v => h("tr", {}, h("td", {}, v.label, v.q ? h("div", { class: "small" }, h("q", {}, v.q)) : null, v.n ? h("div", { class: "small " + (v.s === "unproven" ? "late" : "mute") }, v.n) : null, src(v)), h("td", { class: "n" }, show(v.v, v.kind) ?? (v.kind === "kindergeld" && !Array.isArray(v.v[0]) ? each(v.v) : h("details", {}, h("summary", {}, "Table"), lawTable(v.v, v.kind)))))))))))]];
 }

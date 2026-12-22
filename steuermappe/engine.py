@@ -429,6 +429,9 @@ class Calc:
     def run(self):
         p, y = self.p, self.y
         self.kids = self.children()
+        for x in self.p.pending:                                    # passed, but not in force: say so, do not calculate with it
+            if x.get("for") == "child_eea" and any(c["m"] and c["factor"] < 1 and (c.get("country") or "DE").strip().upper() in EEA - {"DE", "CH"} for c in self.kids):
+                self.warn.append(f"{x['title']}: {x['what']} The estimate does not count this yet.")
         emp = {w: self.employment(w) for w in self.who}
         rent = self.rental()
         extra = rent

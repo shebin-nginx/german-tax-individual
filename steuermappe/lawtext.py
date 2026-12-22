@@ -75,7 +75,12 @@ def parse(raw):
         if "noch nicht berücksichtigt" in x:
             m = re.search(r"mWv (\d+)\.(\d+)\.(\d{4})", x)
             coming.append({"date": dt.date(int(m[3]), int(m[2]), int(m[1])).isoformat() if m else "", "what": x.replace("Hinweis ", "", 1)})
-    return {"pars": pars, "state": next((x.replace("Stand ", "", 1) for x in notes if x.startswith("Stand")), ""), "coming": coming}
+    return {"pars": pars, "state": next((x.replace("Stand ", "", 1) for x in notes if x.startswith("Stand")), ""), "coming": coming, "signed": signed(" ".join(notes))}
+
+
+def signed(t):
+    """The date of the newest law named in a note like "zuletzt geändert durch Art. 3 G v. 8.12.2026 I Nr. 371"."""
+    return max((f"{y}-{int(m):02}-{int(d):02}" for d, m, y in re.findall(r"\bv\. ?(\d{1,2})\.(\d{1,2})\.(\d{4})", t)), default="")
 
 
 def today():
@@ -160,22 +165,26 @@ def table(text, kind):
 def pension_cap(year):
     """§ 10(3) sentence 1: contribution ceiling of the miners' pension insurance x its rate, rounded up."""
     from decimal import Decimal as D
-    u1, u2 = f"{SITE}/svbezgrv_{year}/xml.zip", f"{SITE}/rvbeitrsbek_{year}/xml.zip"
+    u1 = f"{SITE}/svbezgrv_{year}/xml.zip"
     try:
         a = re.search(r"knappschaftlichen Rentenversicherung (?:auf|jährlich) (\d[\d ]*) Euro", " ".join(_all(u1).split()))
     except NoText:
         a = None
     if not a:
         raise NoText(f"the contribution ceilings of {year} are not published yet")
-    try:
-        b = re.search(r"knappschaftlichen Rentenversicherung (?:beträgt )?(\d+,\d+) (?:Prozent|%|vom Hundert)", " ".join(_all(u2).split()))
-        rate = D(b[1].replace(",", ".")) if b else None
-    except NoText:
-        rate = None
+    rate = None
+    for name in ("rvbeitrsbek", "bsv"):               # a notice if the rate stays, an ordinance if it changes
+        try:
+            b = re.search(r"knappschaftlichen Rentenversicherung (?:beträgt )?(\d+,\d+) (?:Prozent|%|vom Hundert)", " ".join(_all(f"{SITE}/{name}_{year}/xml.zip").split()))
+        except NoText:
+            continue
+        if b:
+            rate = D(b[1].replace(",", "."))
+            break
     if rate is None:
         raise NoText(f"the contribution rate of {year} was not found")
     top = D(a[1].replace(" ", ""))
-    return {"v": int((top * rate / 100).to_integral_value("ROUND_CEILING")), "q": f"{a[0]}; {b[0]}", "u": u1.replace("xml.zip", "BJNR.html"), "s": "computed"}
+    return {"v": int((top * rate / 100).to_integral_value("ROUND_CEILING")), "q": f"{a[0]}; {b[0]}", "u": u1.replace("xml.zip", "index.html"), "s": "computed"}
 
 
 def _all(u):

@@ -8,9 +8,9 @@ estimates the tax and shows ways to save. It never files anything.
 Installers are built and tried out by GitHub Actions for every change: open **Actions**, the newest green run, **Artifacts**.
 They are not signed, so macOS and Windows warn at the first start (macOS: System Settings, Privacy & Security, Open Anyway).
 
-From source: `pip install -r requirements.txt`, then `python3 -m steuermappe`. Build an installer: `python packaging/build.py`.
+From source (Python 3.13 or newer): `pip install -r requirements.txt`, then `python3 -m steuermappe`. Build an installer: `python packaging/build.py`.
 
-You also need one AI runtime: Claude CLI, Codex CLI (both cloud) or Ollama (local, much less reliable).
+You also need one AI runtime: Claude CLI, Codex CLI (both cloud) or Ollama (local, much less reliable). Codex is not tested yet.
 
 ## How it works
 | Step | Who does it |
@@ -24,10 +24,12 @@ You also need one AI runtime: Claude CLI, Codex CLI (both cloud) or Ollama (loca
 | Calculate the tax | code (`engine.py`) with the amounts in `rules/<year>.json` |
 
 ## Tax rules of a year
-Rules are data, one file per year (2018 to 2027). The page **Tax rules** shows them and can look up the current and the next year:
-code downloads the law from gesetze-im-internet.de, two AI readings must agree, and the quoted sentence and number must stand in
-the law text. Bills that are not law yet are only shown. 2026 and 2027 carry the sentence and link of every amount; the files of
-2018 to 2025 hold the amounts without quotes so far.
+Rules are data, one file per year (2018 to 2027). Every amount carries its sentence of the law and a link to the official text
+([sources](docs/SOURCES.md)). The page **Tax rules** shows them and what changed from the year before.
+
+New rules: **Check the law now** looks up the current and the next year. Code downloads the law from gesetze-im-internet.de, two AI
+readings must agree, and the quoted sentence and number must stand in the law text. Otherwise the old amount stays and is marked.
+Laws that are not in force yet are only shown. An update can be undone.
 
 ## Privacy
 Claude and Codex are cloud services: the content of the papers you let them read is sent to Anthropic or OpenAI. Answers and amounts

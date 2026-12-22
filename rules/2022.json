@@ -1,1 +1,1179 @@
-{"year": 2022, "checked": "2026-12-22", "values": {"tariff": {"v": {"free": 10347, "zones": [{"to": 14926, "a": "1088.67", "b": "1400", "c": "0"}, {"to": 58596, "a": "206.43", "b": "2397", "c": "869.32"}, {"to": 277825, "rate": "0.42", "minus": "9336.45"}, {"to": null, "rate": "0.45", "minus": "17671.20"}]}}, "employee_lump": {"v": "1200"}, "pension_lump": {"v": 102}, "union_on_top": {"v": false}, "km_near": {"v": "0.30"}, "km_far": {"v": "0.38"}, "km_cap": {"v": 4500}, "second_home_cap": {"v": 1000}, "meal_full": {"v": 28}, "meal_short": {"v": 14}, "home_day": {"v": "5"}, "home_cap": {"v": "600"}, "gwg_net": {"v": 800}, "trainer_free": {"v": 3000}, "volunteer_free": {"v": 840}, "childcare_pct": {"v": "0.6666667"}, "childcare_cap": {"v": "4000"}, "childcare_age": {"v": 14}, "school_pct": {"v": "0.3"}, "school_cap": {"v": 5000}, "edu_cap": {"v": 6000}, "pension_pct": {"v": "0.94"}, "pension_cap": {"v": "25639"}, "other_ins_cap": {"v": 1900}, "other_ins_cap_self": {"v": 2800}, "sick_pay_cut": {"v": "0.04"}, "donation_pct": {"v": "0.2"}, "party_deduct_cap": {"v": 1650}, "lump_special": {"v": 36}, "saver": {"v": "801"}, "cap_rate": {"v": "0.25"}, "fund_free": {"v": "0.3"}, "private_sale": {"v": "600"}, "other_income_limit": {"v": 256}, "rent_full_pct": {"v": "0.66"}, "rent_min_pct": {"v": "0.5"}, "afa": {"v": [{"from": 0, "rate": "0.025"}, {"from": 1925, "rate": "0.02"}, {"from": 2023, "rate": "0.03"}]}, "single_parent": {"v": "4008"}, "single_parent_more": {"v": 240}, "child_allow": {"v": "2810"}, "child_bea": {"v": "1464"}, "kindergeld": {"v": [219, 219, 225, 250]}, "kindergeld_bonus": {"v": 100}, "burden": {"v": {"steps": [15340, 51130], "single": ["0.05", "0.06", "0.07"], "couple": ["0.04", "0.05", "0.06"], "kids": ["0.02", "0.03", "0.04"], "many": ["0.01", "0.01", "0.02"]}}, "support_income_free": {"v": 624}, "training_allow": {"v": "924"}, "disability": {"v": {"100": 2840, "90": 2460, "80": 2120, "70": 1780, "60": 1440, "50": 1140, "40": 860, "30": 620, "20": 384}}, "helpless": {"v": 7400}, "care": {"v": {"2": 600, "3": 1100, "4": 1800, "5": 1800}}, "severance_parts": {"v": 5}, "party_credit_pct": {"v": "0.5"}, "party_credit_cap": {"v": 825}, "minijob_pct": {"v": "0.2"}, "minijob_cap": {"v": 510}, "household_pct": {"v": "0.2"}, "household_cap": {"v": 4000}, "craft_pct": {"v": "0.2"}, "craft_cap": {"v": 1200}, "energy_pct": {"v": "0.07"}, "energy_cap": {"v": 14000}, "energy_pct3": {"v": "0.06"}, "energy_cap3": {"v": 12000}, "side_limit": {"v": 410}, "side_ease_top": {"v": 820}, "soli_free": {"v": "16956"}, "soli_rate": {"v": "0.055"}, "soli_ease": {"v": "0.119"}, "pension_share": {"v": {"2005": [0.5], "2032": [0.87], "2006": [0.52], "2033": [0.875], "2007": [0.54], "2034": [0.88], "2008": [0.56], "2035": [0.885], "2009": [0.58], "2036": [0.89], "2010": [0.6], "2037": [0.895], "2011": [0.62], "2038": [0.9], "2012": [0.64], "2039": [0.905], "2013": [0.66], "2040": [0.91], "2014": [0.68], "2041": [0.915], "2015": [0.7], "2042": [0.92], "2016": [0.72], "2043": [0.925], "2017": [0.74], "2044": [0.93], "2018": [0.76], "2045": [0.935], "2019": [0.78], "2046": [0.94], "2020": [0.8], "2047": [0.945], "2021": [0.81], "2048": [0.95], "2022": [0.82], "2049": [0.955], "2023": [0.825], "2050": [0.96], "2024": [0.83], "2051": [0.965], "2025": [0.835], "2052": [0.97], "2026": [0.84], "2053": [0.975], "2027": [0.845], "2054": [0.98], "2028": [0.85], "2055": [0.985], "2029": [0.855], "2056": [0.99], "2030": [0.86], "2057": [0.995], "2031": [0.865], "2058": [1.0]}}, "civil_pension": {"v": {"2005": [0.4, 3000.0, 900.0], "2006": [0.384, 2880.0, 864.0], "2007": [0.368, 2760.0, 828.0], "2008": [0.352, 2640.0, 792.0], "2009": [0.336, 2520.0, 756.0], "2010": [0.32, 2400.0, 720.0], "2011": [0.304, 2280.0, 684.0], "2012": [0.288, 2160.0, 648.0], "2013": [0.272, 2040.0, 612.0], "2014": [0.256, 1920.0, 576.0], "2015": [0.24, 1800.0, 540.0], "2016": [0.224, 1680.0, 504.0], "2017": [0.208, 1560.0, 468.0], "2018": [0.192, 1440.0, 432.0], "2019": [0.176, 1320.0, 396.0], "2020": [0.16, 1200.0, 360.0], "2021": [0.152, 1140.0, 342.0], "2022": [0.144, 1080.0, 324.0], "2023": [0.14, 1050.0, 315.0], "2024": [0.136, 1020.0, 306.0], "2025": [0.132, 990.0, 297.0], "2026": [0.128, 960.0, 288.0], "2027": [0.124, 930.0, 279.0], "2028": [0.12, 900.0, 270.0], "2029": [0.116, 870.0, 261.0], "2030": [0.112, 840.0, 252.0], "2031": [0.108, 810.0, 243.0], "2032": [0.104, 780.0, 234.0], "2033": [0.1, 750.0, 225.0], "2034": [0.096, 720.0, 216.0], "2035": [0.092, 690.0, 207.0], "2036": [0.088, 660.0, 198.0], "2037": [0.084, 630.0, 189.0], "2038": [0.08, 600.0, 180.0], "2039": [0.076, 570.0, 171.0], "2040": [0.072, 540.0, 162.0], "2041": [0.068, 510.0, 153.0], "2042": [0.064, 480.0, 144.0], "2043": [0.06, 450.0, 135.0], "2044": [0.056, 420.0, 126.0], "2045": [0.052, 390.0, 117.0], "2046": [0.048, 360.0, 108.0], "2047": [0.044, 330.0, 99.0], "2048": [0.04, 300.0, 90.0], "2049": [0.036, 270.0, 81.0], "2050": [0.032, 240.0, 72.0], "2051": [0.028, 210.0, 63.0], "2052": [0.024, 180.0, 54.0], "2053": [0.02, 150.0, 45.0], "2054": [0.016, 120.0, 36.0], "2055": [0.012, 90.0, 27.0], "2056": [0.008, 60.0, 18.0], "2057": [0.004, 30.0, 9.0], "2058": [0.0, 0.0, 0.0]}}, "age_relief": {"v": {"2005": [0.4, 1900.0], "2006": [0.384, 1824.0], "2007": [0.368, 1748.0], "2008": [0.352, 1672.0], "2009": [0.336, 1596.0], "2010": [0.32, 1520.0], "2011": [0.304, 1444.0], "2012": [0.288, 1368.0], "2013": [0.272, 1292.0], "2014": [0.256, 1216.0], "2015": [0.24, 1140.0], "2016": [0.224, 1064.0], "2017": [0.208, 988.0], "2018": [0.192, 912.0], "2019": [0.176, 836.0], "2020": [0.16, 760.0], "2021": [0.152, 722.0], "2022": [0.144, 684.0], "2023": [0.14, 665.0], "2024": [0.136, 646.0], "2025": [0.132, 627.0], "2026": [0.128, 608.0], "2027": [0.124, 589.0], "2028": [0.12, 570.0], "2029": [0.116, 551.0], "2030": [0.112, 532.0], "2031": [0.108, 513.0], "2032": [0.104, 494.0], "2033": [0.1, 475.0], "2034": [0.096, 456.0], "2035": [0.092, 437.0], "2036": [0.088, 418.0], "2037": [0.084, 399.0], "2038": [0.08, 380.0], "2039": [0.076, 361.0], "2040": [0.072, 342.0], "2041": [0.068, 323.0], "2042": [0.064, 304.0], "2043": [0.06, 285.0], "2044": [0.056, 266.0], "2045": [0.052, 247.0], "2046": [0.048, 228.0], "2047": [0.044, 209.0], "2048": [0.04, 190.0], "2049": [0.036, 171.0], "2050": [0.032, 152.0], "2051": [0.028, 133.0], "2052": [0.024, 114.0], "2053": [0.02, 95.0], "2054": [0.016, 76.0], "2055": [0.012, 57.0], "2056": [0.008, 38.0], "2057": [0.004, 19.0], "2058": [0.0, 0.0]}}}, "dates": {"due": "2023-10-02", "adviser": "2024-07-31", "voluntary": "2026-12-31"}, "extra": []}
+{
+ "year": 2022,
+ "checked": "2026-12-22",
+ "by": "app",
+ "text": "Official text of gesetze-im-internet.de, copy of 2022-12-19",
+ "values": {
+  "tariff": {
+   "v": {
+    "free": 10347,
+    "zones": [
+     {
+      "to": 14926,
+      "a": "1088.67",
+      "b": "1400",
+      "c": "0"
+     },
+     {
+      "to": 58596,
+      "a": "206.43",
+      "b": "2397",
+      "c": "869.32"
+     },
+     {
+      "to": 277825,
+      "rate": "0.42",
+      "minus": "9336.45"
+     },
+     {
+      "to": null,
+      "rate": "0.45",
+      "minus": "17671.20"
+     }
+    ]
+   },
+   "q": "1. bis 10 347 Euro (Grundfreibetrag): 0; 2. von 10 348 Euro bis 14 926 Euro: (1 088,67 • y + 1 400) • y; 3. von 14 927 Euro bis 58 596 Euro: (206,43 • z + 2 397) • z + 869,32; 4. von 58 597 Euro bis 277 825 Euro: 0,42 • x – 9 336,45; 5. von 277 826 Euro an: 0,45 • x – 17 671,20.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "employee_lump": {
+   "v": "1200",
+   "q": "ein Arbeitnehmer-Pauschbetrag von 1 200 Euro;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "pension_lump": {
+   "v": 102,
+   "q": "3. von den Einnahmen im Sinne des § 22 Nummer 1, 1a und 5: ein Pauschbetrag von insgesamt 102 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "union_on_top": {
+   "v": false,
+   "q": "",
+   "u": "https://www.gesetze-im-internet.de/estg/__9a.html",
+   "s": "none",
+   "n": "Before 2026 union dues only counted together with the other work costs."
+  },
+  "km_near": {
+   "v": "0.30",
+   "q": "eine Entfernungspauschale für jeden vollen Kilometer der ersten 20 Kilometer der Entfernung zwischen Wohnung und erster Tätigkeitsstätte von 0,30 Euro und für jeden weiteren vollen Kilometer a) von 0,35 Euro für 2021, b) von 0,38 Euro für 2022 bis 2026 anzusetzen, höchstens 4 500 Euro im Kalenderjahr;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "km_far": {
+   "v": "0.38",
+   "q": "eine Entfernungspauschale für jeden vollen Kilometer der ersten 20 Kilometer der Entfernung zwischen Wohnung und erster Tätigkeitsstätte von 0,30 Euro und für jeden weiteren vollen Kilometer a) von 0,35 Euro für 2021, b) von 0,38 Euro für 2022 bis 2026 anzusetzen, höchstens 4 500 Euro im Kalenderjahr;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "km_cap": {
+   "v": 4500,
+   "q": "höchstens jedoch 4 500 Euro im Kalenderjahr; ein höherer Betrag als 4 500 Euro ist anzusetzen, soweit der Arbeitnehmer einen eigenen oder ihm zur Nutzung überlassenen Kraftwagen benutzt.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "second_home_cap": {
+   "v": 1000,
+   "q": "Als Unterkunftskosten für eine doppelte Haushaltsführung können im Inland die tatsächlichen Aufwendungen für die Nutzung der Unterkunft angesetzt werden, höchstens 1 000 Euro im Monat.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "meal_full": {
+   "v": 28,
+   "q": "ist zur Abgeltung der ihm tatsächlich entstandenen, beruflich veranlassten Mehraufwendungen eine Verpflegungspauschale anzusetzen. Diese beträgt 1. 28 Euro für jeden Kalendertag, an dem der Arbeitnehmer 24 Stunden von seiner Wohnung und ersten Tätigkeitsstätte abwesend ist, 2.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "meal_short": {
+   "v": 14,
+   "q": "Diese beträgt 1. 28 Euro für jeden Kalendertag, an dem der Arbeitnehmer 24 Stunden von seiner Wohnung und ersten Tätigkeitsstätte abwesend ist, 2. jeweils 14 Euro für den An- und Abreisetag, wenn der Arbeitnehmer an diesem, einem anschließenden oder vorhergehenden Tag außerhalb seiner",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "home_day": {
+   "v": "5",
+   "q": "oder berufliche Tätigkeit ausschließlich in der häuslichen Wohnung ausübt und keine außerhalb der häuslichen Wohnung belegene Betätigungsstätte aufsucht, für seine gesamte betriebliche und berufliche Betätigung einen Betrag von 5 Euro abziehen, höchstens 600 Euro im Wirtschafts- oder Kalenderjahr;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "home_cap": {
+   "v": "600",
+   "q": "ausschließlich in der häuslichen Wohnung ausübt und keine außerhalb der häuslichen Wohnung belegene Betätigungsstätte aufsucht, für seine gesamte betriebliche und berufliche Betätigung einen Betrag von 5 Euro abziehen, höchstens 600 Euro im Wirtschafts- oder Kalenderjahr;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "gwg_net": {
+   "v": 800,
+   "q": "werden, wenn die Anschaffungs- oder Herstellungskosten, vermindert um einen darin enthaltenen Vorsteuerbetrag (§ 9b Absatz 1), oder der nach Absatz 1 Nummer 5 bis 6 an deren Stelle tretende Wert für das einzelne Wirtschaftsgut 800 Euro nicht übersteigen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "trainer_free": {
+   "v": 3000,
+   "q": "ist, oder einer unter § 5 Absatz 1 Nummer 9 des Körperschaftsteuergesetzes fallenden Einrichtung zur Förderung gemeinnütziger, mildtätiger und kirchlicher Zwecke (§§ 52 bis 54 der Abgabenordnung) bis zur Höhe von insgesamt 3 000 Euro im Jahr.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "volunteer_free": {
+   "v": 840,
+   "q": "ist, oder einer unter § 5 Absatz 1 Nummer 9 des Körperschaftsteuergesetzes fallenden Einrichtung zur Förderung gemeinnütziger, mildtätiger und kirchlicher Zwecke (§§ 52 bis 54 der Abgabenordnung) bis zur Höhe von insgesamt 840 Euro im Jahr.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "childcare_pct": {
+   "v": "0.6666667",
+   "q": "5. zwei Drittel der Aufwendungen, höchstens 4 000 Euro je Kind, für Dienstleistungen zur Betreuung eines zum Haushalt des Steuerpflichtigen",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "childcare_cap": {
+   "v": "4000",
+   "q": "5. zwei Drittel der Aufwendungen, höchstens 4 000 Euro je Kind, für Dienstleistungen zur Betreuung eines zum Haushalt des Steuerpflichtigen gehörenden Kindes im Sinne des § 32",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "childcare_age": {
+   "v": 14,
+   "q": "welches das 14. Lebensjahr noch nicht vollendet hat",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "school_pct": {
+   "v": "0.3",
+   "q": "9. 30 Prozent des Entgelts, höchstens 5 000 Euro, das der Steuerpflichtige für ein Kind, für das er Anspruch auf einen Freibetrag nach § 32",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "school_cap": {
+   "v": 5000,
+   "q": "9. 30 Prozent des Entgelts, höchstens 5 000 Euro, das der Steuerpflichtige für ein Kind, für das er Anspruch auf einen Freibetrag nach § 32 Absatz 6 oder auf Kindergeld",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "edu_cap": {
+   "v": 6000,
+   "q": "7. Aufwendungen für die eigene Berufsausbildung bis zu 6 000 Euro im Kalenderjahr.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "pension_pct": {
+   "v": "0.94",
+   "q": "Im Kalenderjahr 2013 sind 76 Prozent der nach den Sätzen 1 bis 3 ermittelten Vorsorgeaufwendungen anzusetzen. Der Prozentsatz in Satz 4 erhöht sich in den folgenden Kalenderjahren bis zum Kalenderjahr 2025 um je 2 Prozentpunkte je Kalenderjahr.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "computed",
+   "n": "76 % in 2013 plus 2 points a year = 94 % in 2022."
+  },
+  "pension_cap": {
+   "v": "25639",
+   "q": "knappschaftlichen Rentenversicherung jährlich 103 800 Euro; knappschaftlichen Rentenversicherung 24,7 Prozent",
+   "u": "https://www.gesetze-im-internet.de/svbezgrv_2022/index.html",
+   "s": "computed"
+  },
+  "other_ins_cap": {
+   "v": 1900,
+   "q": "(4) Vorsorgeaufwendungen im Sinne des Absatzes 1 Nummer 3 und 3a können je Kalenderjahr insgesamt bis 2 800 Euro abgezogen werden. Der Höchstbetrag beträgt 1 900 Euro bei Steuerpflichtigen, die ganz oder teilweise ohne eigene Aufwendungen einen Anspruch auf vollständige oder teilweise",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "other_ins_cap_self": {
+   "v": 2800,
+   "q": "(4) Vorsorgeaufwendungen im Sinne des Absatzes 1 Nummer 3 und 3a können je Kalenderjahr insgesamt bis 2 800 Euro abgezogen werden.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "sick_pay_cut": {
+   "v": "0.04",
+   "q": "ist der jeweilige Beitrag um 4 Prozent zu vermindern;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "donation_pct": {
+   "v": "0.2",
+   "q": "§ 10b Steuerbegünstigte Zwecke (1) Zuwendungen (Spenden und Mitgliedsbeiträge) zur Förderung steuerbegünstigter Zwecke im Sinne der §§ 52 bis 54 der Abgabenordnung können insgesamt bis zu 1. 20 Prozent des Gesamtbetrags der Einkünfte oder 2. 4 Promille der Summe der gesamten Umsätze und der im Kalenderjahr aufgewendeten Löhne",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "party_deduct_cap": {
+   "v": 1650,
+   "q": "an politische Parteien im Sinne des § 2 des Parteiengesetzes sind, sofern die jeweilige Partei nicht gemäß § 18 Absatz 7 des Parteiengesetzes von der staatlichen Teilfinanzierung ausgeschlossen ist, bis zur Höhe von insgesamt 1 650 Euro und im Fall der Zusammenveranlagung von Ehegatten bis zur Höhe von insgesamt 3 300 Euro im Kalenderjahr abzugsfähig.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "lump_special": {
+   "v": 36,
+   "q": "§ 10c Sonderausgaben-Pauschbetrag Für Sonderausgaben nach § 10 Absatz 1 Nummer 4, 5, 7 und 9 sowie Absatz 1a und nach § 10b wird ein Pauschbetrag von 36 Euro abgezogen (Sonderausgaben-Pauschbetrag), wenn der Steuerpflichtige nicht höhere Aufwendungen nachweist.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "saver": {
+   "v": "801",
+   "q": "(9) Bei der Ermittlung der Einkünfte aus Kapitalvermögen ist als Werbungskosten ein Betrag von 801 Euro abzuziehen (Sparer-Pauschbetrag);",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "cap_rate": {
+   "v": "0.25",
+   "q": "§ 32d Gesonderter Steuertarif für Einkünfte aus Kapitalvermögen (1) Die Einkommensteuer für Einkünfte aus Kapitalvermögen, die nicht unter § 20 Absatz 8 fallen, beträgt 25 Prozent.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "fund_free": {
+   "v": "0.3",
+   "q": "Steuerfrei sind bei Aktienfonds 30 Prozent der Erträge (Aktienteilfreistellung).",
+   "u": "https://web.archive.org/web/20231208230253/https://www.gesetze-im-internet.de/invstg_2018/__20.html",
+   "s": "read"
+  },
+  "private_sale": {
+   "v": "600",
+   "q": "Gewinne bleiben steuerfrei, wenn der aus den privaten Veräußerungsgeschäften erzielte Gesamtgewinn im Kalenderjahr weniger als 600 Euro betragen hat.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "other_income_limit": {
+   "v": 256,
+   "q": "Solche Einkünfte sind nicht einkommensteuerpflichtig, wenn sie weniger als 256 Euro im Kalenderjahr betragen haben.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "rent_full_pct": {
+   "v": "0.66",
+   "q": "Beträgt das Entgelt bei auf Dauer angelegter Wohnungsvermietung mindestens 66 Prozent der ortsüblichen Miete, gilt die Wohnungsvermietung als entgeltlich.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "rent_min_pct": {
+   "v": "0.5",
+   "q": "(2) Beträgt das Entgelt für die Überlassung einer Wohnung zu Wohnzwecken weniger als 50 Prozent der ortsüblichen Marktmiete, so ist die Nutzungsüberlassung in einen entgeltlichen und einen unentgeltlichen Teil aufzuteilen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "afa": {
+   "v": [
+    {
+     "from": 0,
+     "rate": "0.025"
+    },
+    {
+     "from": 1925,
+     "rate": "0.02"
+    }
+   ],
+   "q": "a) nach dem 31. Dezember 1924 fertiggestellt worden sind, jährlich 2 Prozent, b) vor dem 1. Januar 1925 fertiggestellt worden sind, jährlich 2,5 Prozent",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "single_parent": {
+   "v": "4008",
+   "q": "beträgt der Entlastungsbetrag im Kalenderjahr 4 008 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "single_parent_more": {
+   "v": 240,
+   "q": "Für jedes weitere Kind im Sinne des Absatzes 1 erhöht sich der Betrag nach Satz 1 um 240 Euro je weiterem Kind.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "child_allow": {
+   "v": "2810",
+   "q": "(6) Bei der Veranlagung zur Einkommensteuer wird für jedes zu berücksichtigende Kind des Steuerpflichtigen ein Freibetrag von 2 810 Euro für das sächliche Existenzminimum des Kindes (Kinderfreibetrag) sowie ein Freibetrag von 1 464 Euro für den Betreuungs- und",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "child_bea": {
+   "v": "1464",
+   "q": "(6) Bei der Veranlagung zur Einkommensteuer wird für jedes zu berücksichtigende Kind des Steuerpflichtigen ein Freibetrag von 2 810 Euro für das sächliche Existenzminimum des Kindes (Kinderfreibetrag) sowie ein Freibetrag von 1 464 Euro für den Betreuungs- und Erziehungs- oder Ausbildungsbedarf des Kindes vom Einkommen abgezogen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "kindergeld": {
+   "v": [
+    219,
+    219,
+    225,
+    250
+   ],
+   "q": "Das Kindergeld beträgt monatlich für das erste und zweite Kind jeweils 219 Euro, für das dritte Kind 225 Euro und für das vierte und jedes weitere Kind jeweils 250 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "kindergeld_bonus": {
+   "v": 100,
+   "q": "Ein Anspruch in Höhe des Einmalbetrags von 100 Euro für das Kalenderjahr 2022",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "burden": {
+   "v": {
+    "steps": [
+     15340,
+     51130
+    ],
+    "single": [
+     "0.05",
+     "0.06",
+     "0.07"
+    ],
+    "couple": [
+     "0.04",
+     "0.05",
+     "0.06"
+    ],
+    "kids": [
+     "0.02",
+     "0.03",
+     "0.04"
+    ],
+    "many": [
+     "0.01",
+     "0.01",
+     "0.02"
+    ]
+   },
+   "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "support_income_free": {
+   "v": 624,
+   "q": "Hat die unterhaltene Person andere Einkünfte oder Bezüge, so vermindert sich die Summe der nach Satz 1 und Satz 2 ermittelten Beträge um den Betrag, um den diese Einkünfte und Bezüge den Betrag von 624 Euro im Kalenderjahr übersteigen, sowie um die von der unterhaltenen Person als Ausbildungshilfe aus öffentlichen Mitteln oder",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "training_allow": {
+   "v": "924",
+   "q": "kann der Steuerpflichtige einen Freibetrag in Höhe von 924 Euro je Kalenderjahr vom Gesamtbetrag der Einkünfte abziehen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "disability": {
+   "v": {
+    "100": 2840,
+    "90": 2460,
+    "80": 2120,
+    "70": 1780,
+    "60": 1440,
+    "50": 1140,
+    "40": 860,
+    "30": 620,
+    "20": 384
+   },
+   "q": "20 384 Euro, 30 620 Euro, 40 860 Euro, 50 1 140 Euro, 60 1 440 Euro, 70 1 780 Euro, 80 2 120 Euro, 90 2 460 Euro, 100 2 840 Euro",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "helpless": {
+   "v": 7400,
+   "q": "Menschen, die hilflos im Sinne des Satzes 4 sind, Blinde und Taubblinde erhalten einen Pauschbetrag von 7 400 Euro;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "care": {
+   "v": {
+    "2": 600,
+    "3": 1100,
+    "4": 1800,
+    "5": 1800
+   },
+   "q": "bei Pflegegrad 2 600 Euro, 2. bei Pflegegrad 3 1 100 Euro, 3. bei Pflegegrad 4 oder 5 1 800 Euro",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "severance_parts": {
+   "v": 5,
+   "q": "Die für die außerordentlichen Einkünfte anzusetzende Einkommensteuer beträgt das Fünffache des Unterschiedsbetrags zwischen der Einkommensteuer für das um diese Einkünfte verminderte zu versteuernde Einkommen (verbleibendes zu versteuerndes",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "party_credit_pct": {
+   "v": "0.5",
+   "q": "Die Ermäßigung wird in diesem Fall nur für Beiträge und Spenden gewährt, die nach Beginn des Jahres, in dem die Wahl stattfindet, geleistet werden. Die Ermäßigung beträgt 50 Prozent der Ausgaben, höchstens jeweils 825 Euro für Ausgaben nach den Nummern 1 und 2, im Fall der Zusammenveranlagung von Ehegatten höchstens jeweils 1 650 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "party_credit_cap": {
+   "v": 825,
+   "q": "Die Ermäßigung beträgt 50 Prozent der Ausgaben, höchstens jeweils 825 Euro für Ausgaben nach den Nummern 1 und 2, im Fall der Zusammenveranlagung von Ehegatten höchstens jeweils 1 650 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "minijob_pct": {
+   "v": "0.2",
+   "q": "bei denen es sich um eine geringfügige Beschäftigung im Sinne des § 8a des Vierten Buches Sozialgesetzbuch handelt, ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent, höchstens 510 Euro, der Aufwendungen des Steuerpflichtigen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "minijob_cap": {
+   "v": 510,
+   "q": "um eine geringfügige Beschäftigung im Sinne des § 8a des Vierten Buches Sozialgesetzbuch handelt, ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent, höchstens 510 Euro, der Aufwendungen des Steuerpflichtigen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "household_pct": {
+   "v": "0.2",
+   "q": "oder für die Inanspruchnahme von haushaltsnahen Dienstleistungen, die nicht Dienstleistungen nach Absatz 3 sind, ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent, höchstens 4 000 Euro, der Aufwendungen des Steuerpflichtigen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "household_cap": {
+   "v": 4000,
+   "q": "von haushaltsnahen Dienstleistungen, die nicht Dienstleistungen nach Absatz 3 sind, ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent, höchstens 4 000 Euro, der Aufwendungen des Steuerpflichtigen.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "craft_pct": {
+   "v": "0.2",
+   "q": "(3) Für die Inanspruchnahme von Handwerkerleistungen für Renovierungs-, Erhaltungs- und Modernisierungsmaßnahmen ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um 1 200 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "craft_cap": {
+   "v": 1200,
+   "q": "Erhaltungs- und Modernisierungsmaßnahmen ermäßigt sich die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, auf Antrag um 20 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um 1 200 Euro.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "energy_pct": {
+   "v": "0.07",
+   "q": "Gebäude (begünstigtes Objekt) ermäßigt sich auf Antrag die tarifliche Einkommensteuer, vermindert um die sonstigen Steuerermäßigungen, im Kalenderjahr des Abschlusses der energetischen Maßnahme und im nächsten Kalenderjahr um je 7 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um je 14 000 Euro und im übernächsten Kalenderjahr um 6 Prozent der",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "energy_cap": {
+   "v": 14000,
+   "q": "vermindert um die sonstigen Steuerermäßigungen, im Kalenderjahr des Abschlusses der energetischen Maßnahme und im nächsten Kalenderjahr um je 7 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um je 14 000 Euro und im übernächsten Kalenderjahr um 6 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um 12 000 Euro für das begünstigte Objekt.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "energy_pct3": {
+   "v": "0.06",
+   "q": "höchstens jedoch um je 14 000 Euro und im übernächsten Kalenderjahr um 6 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um 12 000 Euro für das begünstigte Objekt.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "energy_cap3": {
+   "v": 12000,
+   "q": "höchstens jedoch um je 14 000 Euro und im übernächsten Kalenderjahr um 6 Prozent der Aufwendungen des Steuerpflichtigen, höchstens jedoch um 12 000 Euro für das begünstigte Objekt.",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "side_limit": {
+   "v": 410,
+   "q": "vom Arbeitslohn zu unterwerfen waren, vermindert um die darauf entfallenden Beträge nach § 13 Absatz 3 und § 24a, oder die positive Summe der Einkünfte und Leistungen, die dem Progressionsvorbehalt unterliegen, jeweils mehr als 410 Euro beträgt;",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "side_ease_top": {
+   "v": 820,
+   "q": "der Betrag abzuziehen, um den die bezeichneten Einkünfte, vermindert um den auf sie entfallenden Altersentlastungsbetrag (§ 24a des Gesetzes) und den nach § 13 Absatz 3 des Gesetzes zu berücksichtigenden Betrag, niedriger als 820 Euro sind (Härteausgleichsbetrag).",
+   "u": "https://web.archive.org/web/20220523022553/https://www.gesetze-im-internet.de/estdv_1955/__70.html",
+   "s": "read"
+  },
+  "pension_share": {
+   "v": {
+    "2005": [
+     0.5
+    ],
+    "2032": [
+     0.87
+    ],
+    "2006": [
+     0.52
+    ],
+    "2033": [
+     0.875
+    ],
+    "2007": [
+     0.54
+    ],
+    "2034": [
+     0.88
+    ],
+    "2008": [
+     0.56
+    ],
+    "2035": [
+     0.885
+    ],
+    "2009": [
+     0.58
+    ],
+    "2036": [
+     0.89
+    ],
+    "2010": [
+     0.6
+    ],
+    "2037": [
+     0.895
+    ],
+    "2011": [
+     0.62
+    ],
+    "2038": [
+     0.9
+    ],
+    "2012": [
+     0.64
+    ],
+    "2039": [
+     0.905
+    ],
+    "2013": [
+     0.66
+    ],
+    "2040": [
+     0.91
+    ],
+    "2014": [
+     0.68
+    ],
+    "2041": [
+     0.915
+    ],
+    "2015": [
+     0.7
+    ],
+    "2042": [
+     0.92
+    ],
+    "2016": [
+     0.72
+    ],
+    "2043": [
+     0.925
+    ],
+    "2017": [
+     0.74
+    ],
+    "2044": [
+     0.93
+    ],
+    "2018": [
+     0.76
+    ],
+    "2045": [
+     0.935
+    ],
+    "2019": [
+     0.78
+    ],
+    "2046": [
+     0.94
+    ],
+    "2020": [
+     0.8
+    ],
+    "2047": [
+     0.945
+    ],
+    "2021": [
+     0.81
+    ],
+    "2048": [
+     0.95
+    ],
+    "2022": [
+     0.82
+    ],
+    "2049": [
+     0.955
+    ],
+    "2023": [
+     0.825
+    ],
+    "2050": [
+     0.96
+    ],
+    "2024": [
+     0.83
+    ],
+    "2051": [
+     0.965
+    ],
+    "2025": [
+     0.835
+    ],
+    "2052": [
+     0.97
+    ],
+    "2026": [
+     0.84
+    ],
+    "2053": [
+     0.975
+    ],
+    "2027": [
+     0.845
+    ],
+    "2054": [
+     0.98
+    ],
+    "2028": [
+     0.85
+    ],
+    "2055": [
+     0.985
+    ],
+    "2029": [
+     0.855
+    ],
+    "2056": [
+     0.99
+    ],
+    "2030": [
+     0.86
+    ],
+    "2057": [
+     0.995
+    ],
+    "2031": [
+     0.865
+    ],
+    "2058": [
+     1.0
+    ]
+   },
+   "q": "",
+   "u": "https://www.gesetze-im-internet.de/estg/__22.html",
+   "s": "table"
+  },
+  "civil_pension": {
+   "v": {
+    "2005": [
+     0.4,
+     3000.0,
+     900.0
+    ],
+    "2006": [
+     0.384,
+     2880.0,
+     864.0
+    ],
+    "2007": [
+     0.368,
+     2760.0,
+     828.0
+    ],
+    "2008": [
+     0.352,
+     2640.0,
+     792.0
+    ],
+    "2009": [
+     0.336,
+     2520.0,
+     756.0
+    ],
+    "2010": [
+     0.32,
+     2400.0,
+     720.0
+    ],
+    "2011": [
+     0.304,
+     2280.0,
+     684.0
+    ],
+    "2012": [
+     0.288,
+     2160.0,
+     648.0
+    ],
+    "2013": [
+     0.272,
+     2040.0,
+     612.0
+    ],
+    "2014": [
+     0.256,
+     1920.0,
+     576.0
+    ],
+    "2015": [
+     0.24,
+     1800.0,
+     540.0
+    ],
+    "2016": [
+     0.224,
+     1680.0,
+     504.0
+    ],
+    "2017": [
+     0.208,
+     1560.0,
+     468.0
+    ],
+    "2018": [
+     0.192,
+     1440.0,
+     432.0
+    ],
+    "2019": [
+     0.176,
+     1320.0,
+     396.0
+    ],
+    "2020": [
+     0.16,
+     1200.0,
+     360.0
+    ],
+    "2021": [
+     0.152,
+     1140.0,
+     342.0
+    ],
+    "2022": [
+     0.144,
+     1080.0,
+     324.0
+    ],
+    "2023": [
+     0.14,
+     1050.0,
+     315.0
+    ],
+    "2024": [
+     0.136,
+     1020.0,
+     306.0
+    ],
+    "2025": [
+     0.132,
+     990.0,
+     297.0
+    ],
+    "2026": [
+     0.128,
+     960.0,
+     288.0
+    ],
+    "2027": [
+     0.124,
+     930.0,
+     279.0
+    ],
+    "2028": [
+     0.12,
+     900.0,
+     270.0
+    ],
+    "2029": [
+     0.116,
+     870.0,
+     261.0
+    ],
+    "2030": [
+     0.112,
+     840.0,
+     252.0
+    ],
+    "2031": [
+     0.108,
+     810.0,
+     243.0
+    ],
+    "2032": [
+     0.104,
+     780.0,
+     234.0
+    ],
+    "2033": [
+     0.1,
+     750.0,
+     225.0
+    ],
+    "2034": [
+     0.096,
+     720.0,
+     216.0
+    ],
+    "2035": [
+     0.092,
+     690.0,
+     207.0
+    ],
+    "2036": [
+     0.088,
+     660.0,
+     198.0
+    ],
+    "2037": [
+     0.084,
+     630.0,
+     189.0
+    ],
+    "2038": [
+     0.08,
+     600.0,
+     180.0
+    ],
+    "2039": [
+     0.076,
+     570.0,
+     171.0
+    ],
+    "2040": [
+     0.072,
+     540.0,
+     162.0
+    ],
+    "2041": [
+     0.068,
+     510.0,
+     153.0
+    ],
+    "2042": [
+     0.064,
+     480.0,
+     144.0
+    ],
+    "2043": [
+     0.06,
+     450.0,
+     135.0
+    ],
+    "2044": [
+     0.056,
+     420.0,
+     126.0
+    ],
+    "2045": [
+     0.052,
+     390.0,
+     117.0
+    ],
+    "2046": [
+     0.048,
+     360.0,
+     108.0
+    ],
+    "2047": [
+     0.044,
+     330.0,
+     99.0
+    ],
+    "2048": [
+     0.04,
+     300.0,
+     90.0
+    ],
+    "2049": [
+     0.036,
+     270.0,
+     81.0
+    ],
+    "2050": [
+     0.032,
+     240.0,
+     72.0
+    ],
+    "2051": [
+     0.028,
+     210.0,
+     63.0
+    ],
+    "2052": [
+     0.024,
+     180.0,
+     54.0
+    ],
+    "2053": [
+     0.02,
+     150.0,
+     45.0
+    ],
+    "2054": [
+     0.016,
+     120.0,
+     36.0
+    ],
+    "2055": [
+     0.012,
+     90.0,
+     27.0
+    ],
+    "2056": [
+     0.008,
+     60.0,
+     18.0
+    ],
+    "2057": [
+     0.004,
+     30.0,
+     9.0
+    ],
+    "2058": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "q": "",
+   "u": "https://www.gesetze-im-internet.de/estg/__19.html",
+   "s": "table"
+  },
+  "age_relief": {
+   "v": {
+    "2005": [
+     0.4,
+     1900.0
+    ],
+    "2006": [
+     0.384,
+     1824.0
+    ],
+    "2007": [
+     0.368,
+     1748.0
+    ],
+    "2008": [
+     0.352,
+     1672.0
+    ],
+    "2009": [
+     0.336,
+     1596.0
+    ],
+    "2010": [
+     0.32,
+     1520.0
+    ],
+    "2011": [
+     0.304,
+     1444.0
+    ],
+    "2012": [
+     0.288,
+     1368.0
+    ],
+    "2013": [
+     0.272,
+     1292.0
+    ],
+    "2014": [
+     0.256,
+     1216.0
+    ],
+    "2015": [
+     0.24,
+     1140.0
+    ],
+    "2016": [
+     0.224,
+     1064.0
+    ],
+    "2017": [
+     0.208,
+     988.0
+    ],
+    "2018": [
+     0.192,
+     912.0
+    ],
+    "2019": [
+     0.176,
+     836.0
+    ],
+    "2020": [
+     0.16,
+     760.0
+    ],
+    "2021": [
+     0.152,
+     722.0
+    ],
+    "2022": [
+     0.144,
+     684.0
+    ],
+    "2023": [
+     0.14,
+     665.0
+    ],
+    "2024": [
+     0.136,
+     646.0
+    ],
+    "2025": [
+     0.132,
+     627.0
+    ],
+    "2026": [
+     0.128,
+     608.0
+    ],
+    "2027": [
+     0.124,
+     589.0
+    ],
+    "2028": [
+     0.12,
+     570.0
+    ],
+    "2029": [
+     0.116,
+     551.0
+    ],
+    "2030": [
+     0.112,
+     532.0
+    ],
+    "2031": [
+     0.108,
+     513.0
+    ],
+    "2032": [
+     0.104,
+     494.0
+    ],
+    "2033": [
+     0.1,
+     475.0
+    ],
+    "2034": [
+     0.096,
+     456.0
+    ],
+    "2035": [
+     0.092,
+     437.0
+    ],
+    "2036": [
+     0.088,
+     418.0
+    ],
+    "2037": [
+     0.084,
+     399.0
+    ],
+    "2038": [
+     0.08,
+     380.0
+    ],
+    "2039": [
+     0.076,
+     361.0
+    ],
+    "2040": [
+     0.072,
+     342.0
+    ],
+    "2041": [
+     0.068,
+     323.0
+    ],
+    "2042": [
+     0.064,
+     304.0
+    ],
+    "2043": [
+     0.06,
+     285.0
+    ],
+    "2044": [
+     0.056,
+     266.0
+    ],
+    "2045": [
+     0.052,
+     247.0
+    ],
+    "2046": [
+     0.048,
+     228.0
+    ],
+    "2047": [
+     0.044,
+     209.0
+    ],
+    "2048": [
+     0.04,
+     190.0
+    ],
+    "2049": [
+     0.036,
+     171.0
+    ],
+    "2050": [
+     0.032,
+     152.0
+    ],
+    "2051": [
+     0.028,
+     133.0
+    ],
+    "2052": [
+     0.024,
+     114.0
+    ],
+    "2053": [
+     0.02,
+     95.0
+    ],
+    "2054": [
+     0.016,
+     76.0
+    ],
+    "2055": [
+     0.012,
+     57.0
+    ],
+    "2056": [
+     0.008,
+     38.0
+    ],
+    "2057": [
+     0.004,
+     19.0
+    ],
+    "2058": [
+     0.0,
+     0.0
+    ]
+   },
+   "q": "",
+   "u": "https://www.gesetze-im-internet.de/estg/__24a.html",
+   "s": "table"
+  },
+  "soli_free": {
+   "v": "16956",
+   "q": "1. in den Fällen des § 32a Absatz 5 und 6 des Einkommensteuergesetzes 33 912 Euro, 2. in anderen Fällen 16 956 Euro übersteigt.",
+   "u": "https://web.archive.org/web/20220121010349/https://www.gesetze-im-internet.de/solzg_1995/__3.html",
+   "s": "read"
+  },
+  "soli_rate": {
+   "v": "0.055",
+   "q": "Der Solidaritätszuschlag beträgt 5,5 Prozent der Bemessungsgrundlage.",
+   "u": "https://web.archive.org/web/20220506031304/https://www.gesetze-im-internet.de/solzg_1995/__4.html",
+   "s": "read"
+  },
+  "soli_ease": {
+   "v": "0.119",
+   "q": "Er beträgt nicht mehr als 11,9 Prozent des Unterschiedsbetrages zwischen der Bemessungsgrundlage, vermindert um die Einkommensteuer nach § 32d Absatz 3 und 4 des",
+   "u": "https://web.archive.org/web/20220506031304/https://www.gesetze-im-internet.de/solzg_1995/__4.html",
+   "s": "read"
+  }
+ },
+ "dates": {
+  "due": "2023-10-02",
+  "adviser": "2024-07-31",
+  "voluntary": "2026-12-31"
+ },
+ "extra": [],
+ "changes": [],
+ "not_covered": [],
+ "pending": [
+  {
+   "title": "Annual Tax Act 2026 (Jahressteuergesetz 2026)",
+   "status": "open",
+   "date": "2026-12-18",
+   "url": "https://dserver.bundestag.de/brd/2026/0693-26.pdf",
+   "for": "child_eea",
+   "what": "Passed on 18 December 2026, not published by 22 December. Once it is in force, children who live in another EU or EEA country get the full allowances, and a home sold because of a divorce can stay tax-free. Both count for this year too if your case is still open."
+  }
+ ]
+}

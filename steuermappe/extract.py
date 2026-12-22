@@ -126,11 +126,6 @@ def who(name, profile):
     return hits[0] if len(hits) == 1 else ""
 
 
-def money_years(res, years):
-    """Every year this paper has amounts for: its own years, and for a paper about several years those of its dates."""
-    return sorted({*years, *(int(f["date"][:4]) for f in res["facts"] if len(years) > 1 and f.get("date"))})
-
-
 def to_facts(res, rel, sha, year, profile, years=()):
     """years: the tax years of the paper. If there are several, every amount goes only to the year of its date."""
     out, mine = [], cats(rulebook.get(year))
