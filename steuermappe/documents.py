@@ -210,10 +210,12 @@ def read(path, workdir):
     ext = path.suffix.lower()
     if ext == ".pdf":
         texts, imgs = pdf(path, workdir)
+        own = "\n".join(f"[page {n}]\n{p}" for n, p in enumerate(texts, 1) if p.strip() or not imgs)
         if not imgs:
-            return {"text": "\n".join(f"[page {n}]\n{p}" for n, p in enumerate(texts, 1)), "images": [], "pages": len(texts), "note": ""}
+            return {"text": own, "images": [], "pages": len(texts), "note": ""}
+        seen, size = ocr(workdir, imgs), lambda t: sum(c.isalnum() for c in t)
         note = f"Only the first {MAX_PAGES} of {len(texts)} scanned pages were read. Split the file." if len(texts) > MAX_PAGES else ""
-        return {"text": ocr(workdir, imgs), "images": imgs, "pages": len(texts), "note": note}
+        return {"text": own if size(own) * 2 >= size(seen) else seen, "images": imgs, "pages": len(texts), "note": note}   # a short PDF is not a scan
     if ext in IMAGES:
         picture(path, workdir / "page.jpg")
         return {"text": ocr(workdir, ["page.jpg"]), "images": ["page.jpg"], "pages": 1, "note": ""}

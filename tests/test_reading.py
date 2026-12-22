@@ -1,6 +1,8 @@
 import tempfile, unittest
 from pathlib import Path
+from unittest import mock
 from steuermappe import documents as D, extract as X
+from . import papers
 
 
 class Reading(unittest.TestCase):
@@ -17,10 +19,24 @@ class Reading(unittest.TestCase):
             (t / "sub/a.txt").write_text("x")
             (t / "b.zip").write_text("x")
             (t / "empty.pdf").write_text("")
-            (t / "l.txt").symlink_to("/etc/hosts")
+            try:
+                (t / "l.txt").symlink_to(t / "sub/a.txt")
+            except OSError:                                          # Windows without the right to make links
+                (t / "l.txt").write_text("")
             ok, sk = D.listing(t)
             self.assertEqual(ok, ["sub/a.txt"])
             self.assertEqual({s["file"] for s in sk}, {"b.zip", "empty.pdf", "l.txt"})
+
+    def test_a_short_pdf_keeps_its_text(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "a.pdf").write_bytes(papers.pdf("Rechnung", "1.840,50 EUR"))
+            for seen in ("", "x", "1.840,50 EUR Rechnung"):                 # OCR missing, useless or as good
+                with mock.patch.object(D, "ocr", return_value=seen):
+                    r = D.read(Path(t) / "a.pdf", t)
+                self.assertIn("1.840,50", r["text"])
+                self.assertEqual(r["images"], ["page-01.png"])
+            with mock.patch.object(D, "ocr", return_value="a long page that only a scan has, with 77,10 EUR and much more"):
+                self.assertIn("77,10", D.read(Path(t) / "a.pdf", t)["text"])
 
     def test_person_matching_never_guesses(self):
         pr = {"status": "married", "A": {"name": "Max Muster"}, "B": {"name": "Eva Muster"}, "children": [{"name": "Lia"}]}

@@ -1,6 +1,8 @@
 """Invented household papers for trying the app. Nobody here is real."""
-import subprocess, sys
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import papers
 
 DOCS = {
  "Lohnsteuerbescheinigung_Max.txt": """Ausdruck der elektronischen Lohnsteuerbescheinigung für 2025
@@ -66,14 +68,12 @@ def make(root):
         p = root / n
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(t, encoding="utf-8")
-    # one real text PDF and one scan (picture only), to test both paths
-    src = root / "z.txt"
-    src.write_text("Zahnarztpraxis Dr. Weiss\nRechnung vom 03.11.2025\nPatientin: Erika Beispiel\nEigenanteil Zahnersatz: 1.840,50 EUR\nBezahlt am 20.11.2025\n")
-    r = subprocess.run(["/usr/sbin/cupsfilter", "-m", "application/pdf", str(src)], capture_output=True)
-    src.unlink()
-    if r.stdout[:4] == b"%PDF":
-        (root / "Zahnarzt.pdf").write_bytes(r.stdout)
-        subprocess.run(["pdftoppm", "-r", "110", "-png", "-singlefile", str(root / "Zahnarzt.pdf"), str(root / "Scan_Zahnarzt_Foto")])
+    # one PDF with text and one scan (picture only), to test both paths
+    import pypdfium2
+    (root / "Zahnarzt.pdf").write_bytes(papers.pdf("Zahnarztpraxis Dr. Weiss", "Rechnung vom 03.11.2025", "Patientin: Erika Beispiel", "Eigenanteil Zahnersatz: 1.840,50 EUR", "Bezahlt am 20.11.2025"))
+    d = pypdfium2.PdfDocument(str(root / "Zahnarzt.pdf"))
+    d[0].render(scale=1.6).to_pil().save(root / "Scan_Zahnarzt_Foto.png")
+    d.close()
 
 
 if __name__ == "__main__":
