@@ -1,0 +1,143 @@
+import unittest, datetime as dt
+from decimal import Decimal as D
+from steuermappe import engine as E, params as P
+
+
+def f(cat, amount, person="A", **k):
+    return {"cat": cat, "amount": amount, "person": person, **k}
+
+
+def rec(res, key):
+    return next((D(l["amount"]) for l in res["lines"] if l["key"] == key), None)
+
+
+class Tariff(unittest.TestCase):
+    def test_zones_join_without_a_jump(self):
+        """A typo in any coefficient would break the join between two zones."""
+        for y, (g, e2, e3, e4, *_r) in P.TARIFF.items():
+            for edge in (g, e2, e3, e4):
+                step = E.basic_tax(y, D(edge + 1)) - E.basic_tax(y, D(edge))
+                self.assertTrue(0 <= step <= 1, (y, edge, step))
+
+    def test_hand_calculated_points(self):
+        # 2026 from § 32a: 0.42*100000-11135.63 = 30864.37
+        self.assertEqual(E.basic_tax(2026, D(100000)), 30864)
+        self.assertEqual(E.basic_tax(2025, D(12096)), 0)
+        # z=3.2557: (176.64z+2397)z+1015.13 = 10691.3
+        self.assertEqual(E.basic_tax(2025, D(50000)), 10691)
+        self.assertEqual(E.tariff(2025, D(100000), True), 2 * 10691)
+
+    def test_unknown_year_is_refused(self):
+        with self.assertRaises(ValueError):
+            E.basic_tax(2027, D(50000))
+        with self.assertRaises(ValueError):
+            E.assess(2027, {}, [])
+
+
+class Rules(unittest.TestCase):
+    def test_own_burden_is_stepwise(self):
+        # married, 2 children, 60,000: 2% of 15,340 + 3% of 35,790 + 4% of 8,870
+        self.assertEqual(E.own_burden(D(60000), True, 2), D("306.80") + D("1073.70") + D("354.80"))
+
+    def test_commute_by_year(self):
+        self.assertEqual(E.km_cost(P.YEARS[2025], 30, 100), D("980"))    # (20*.30+10*.38)*100
+        self.assertEqual(E.km_cost(P.YEARS[2026], 30, 100), D("1140"))
+
+    def test_lump_sum_then_actual(self):
+        r = E.assess(2025, {"status": "single"}, [f("wage_gross", 50000)])
+        self.assertEqual(rec(r, "wk_A"), -1230)
+        r = E.assess(2025, {"status": "single"}, [f("wage_gross", 50000), f("work_training", 3000)])
+        self.assertEqual(rec(r, "wk_A"), -3000)
+
+    def test_union_on_top_only_from_2026(self):
+        fx = [f("wage_gross", 50000), f("union", 300)]
+        self.assertEqual(rec(E.assess(2025, {}, fx), "wk_A"), -1230)
+        self.assertEqual(rec(E.assess(2026, {}, fx), "wk_A"), -1530)
+
+    def test_childcare_cap_and_age(self):
+        def go(year, birth):
+            pr = {"status": "married", "children": [{"name": "K", "birth": birth}]}
+            return rec(E.assess(year, pr, [f("wage_gross", 90000), f("childcare", 9000, "child:0")]), "care")
+        self.assertEqual(go(2025, "2020-05-01"), -4800)
+        self.assertEqual(go(2024, "2020-05-01"), -4000)
+        self.assertIsNone(go(2025, "2005-05-01"))
+
+    def test_child_benefit_or_allowance(self):
+        pr = {"status": "married", "children": [{"name": "K", "birth": "2020-05-01"}]}
+        self.assertEqual(E.assess(2025, pr, [f("wage_gross", 50000)])["child_choice"], "child benefit better")
+        self.assertIn("1 of 1", E.assess(2025, pr, [f("wage_gross", 200000)])["child_choice"])
+
+    def test_capital_flat_tax_saver_allowance_and_share_loss_pot(self):
+        w = f("wage_gross", 90000)
+        r = E.assess(2025, {}, [w, f("cap_income", 3000)])
+        self.assertEqual(rec(r, "cap"), 500)
+        r = E.assess(2025, {}, [w, f("cap_income", 3000), f("cap_stock_loss", 5000)])
+        self.assertEqual(rec(r, "cap"), 500)            # share losses never reduce interest
+        r = E.assess(2025, {}, [w, f("cap_stock_gain", 3000), f("cap_loss", 1000)])
+        self.assertEqual(rec(r, "cap"), 250)            # other losses may reduce share gains
+
+    def test_low_income_gets_personal_rate_on_capital(self):
+        r = E.assess(2025, {}, [f("wage_gross", 9000), f("cap_income", 3000), f("cap_tax", 500)])
+        self.assertIn("personal", r["cap_choice"])
+        self.assertEqual(D(r["refund"]), 500)
+
+    def test_private_sale_limit(self):
+        for amt, yr, want in ((999, 2025, None), (1000, 2025, 1000), (700, 2023, 700), (700, 2025, None)):
+            r = E.assess(yr, {}, [f("private_sale_gain", amt)])
+            self.assertEqual(rec(r, "ps_A"), want, (amt, yr))
+
+    def test_household_caps(self):
+        r = E.assess(2025, {}, [f("wage_gross", 80000), f("craftsman", 10000), f("household", 1000)])
+        self.assertEqual(rec(r, "credit"), -1400)
+
+    def test_support_abroad_country_group_and_late_start(self):
+        pr = {"support": [{"id": "s1", "name": "Mum", "factor": "0.25", "months": 12}]}
+        w = f("wage_gross", 80000)
+        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-01-10")])
+        self.assertEqual(rec(r, "support_0"), -3024)
+        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-07-10")])
+        self.assertEqual(rec(r, "support_0"), -1512)
+
+    def test_student_child_away(self):
+        c = {"name": "K", "birth": "2004-01-01", "education": True, "away": True, "away_months": 12}
+        r = E.assess(2025, {"status": "married", "children": [c]}, [f("wage_gross", 80000), f("study_cost", 9000, "child:0")])
+        self.assertEqual(rec(r, "train_0"), -1200)      # tuition itself has no effect
+
+    def test_depreciation(self):
+        h = {"id": "h1", "use": "let", "built": 1990, "bought": "2025-07-01", "price": 300000, "land_pct": 20, "owner": "A"}
+        r = E.assess(2025, {"homes": [h]}, [f("rent_income", 12000, ref="h1")])
+        self.assertEqual(rec(r, "rent_0"), 12000 - 2400)     # 240,000 * 2% * 6/12
+
+    def test_equipment_spread_over_years(self):
+        r = E.assess(2025, {}, [f("wage_gross", 50000), f("work_equipment", 3600, years=3, date="2025-07-02")])
+        self.assertEqual(r["work"]["A"]["parts"]["Work equipment"], "600.00")
+
+    def test_soli_zone(self):
+        r = E.assess(2025, {}, [f("wage_gross", 90000)])
+        tax = rec(r, "tax")
+        self.assertGreater(tax, 19950)
+        self.assertEqual(rec(r, "soli"), E.cents(min(tax * D("0.055"), (tax - 19950) * D("0.119"))))
+
+    def test_benefits_raise_the_rate(self):
+        a = rec(E.assess(2025, {}, [f("wage_gross", 50000)]), "tax")
+        b = rec(E.assess(2025, {}, [f("wage_gross", 50000), f("benefit", 8000)]), "tax")
+        self.assertGreater(b, a)
+
+    def test_joint_beats_or_equals_and_split_adds_up(self):
+        pr = {"status": "married", "A": {"church": True}, "B": {}, "state": "NW"}
+        r = E.assess(2025, pr, [f("wage_gross", 90000), f("wage_gross", 20000, "B"), f("medical", 9000, "joint")])
+        self.assertEqual(r["better"], "joint")
+        self.assertGreater(D(r["refund"]), D(r["separate_refund"]))
+
+    def test_unlinked_items_warn_instead_of_vanishing(self):
+        r = E.assess(2025, {}, [f("childcare", 100), f("rent_income", 100), f("support", 100), f("severance", 100)])
+        self.assertEqual(len([w for w in r["warnings"] if "not linked" in w]), 3)
+        self.assertTrue(any("Severance" in w for w in r["warnings"]))
+
+    def test_2022_voluntary_deadline(self):
+        x = E.deadline(2022, False, dt.date(2026, 12, 22))
+        self.assertEqual((x["due"], x["days_left"]), ("2026-12-31", 9))
+
+
+if __name__ == "__main__":
+    unittest.main()

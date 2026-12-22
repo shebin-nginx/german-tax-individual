@@ -1,0 +1,186 @@
+"""What is missing, what is doubtful, and what could still lower the tax. Plain rules, no AI."""
+from decimal import Decimal as D
+from . import engine as E, params as P
+from .guide import KAP
+
+# id, question, categories that prove it, what to look for
+TOPICS = [
+ ("depot", "Did you have savings, shares, funds or ETFs at a German bank or broker?", ["cap_income", "cap_stock_gain", "cap_stock_loss", "cap_loss", "cap_tax"], "the annual tax certificate (Jahressteuerbescheinigung) of every bank and broker"),
+ ("foreign_broker", "Did you have an account at a broker or bank outside Germany (for example Interactive Brokers, Degiro, Revolut, or a bank in another country)?", ["cap_income", "cap_stock_gain", "cap_stock_loss", "cap_loss", "cap_equity_fund"], "the annual activity statement: dividends, interest, gains, losses and foreign tax, converted to EUR"),
+ ("crypto", "Did you sell or swap crypto, gold or similar within one year of buying it?", ["private_sale_gain", "private_sale_loss"], "a gain and loss report for the year"),
+ ("benefits", "Did you receive parental, maternity, unemployment, sick or short-time pay?", ["benefit"], "the certificate from the paying office (Leistungsnachweis)"),
+ ("business", "Did either of you have self-employed or business income?", ["self_profit"], "the profit calculation (EÜR)"),
+ ("side_income", "Any other income: one-off commission, staking, renting out things, app or online sales as a business?", ["other_income", "self_profit"], "payout statements"),
+ ("pension", "Did either of you receive a pension?", ["pension_income"], "the pension statement (Rentenbezugsmitteilung)"),
+ ("foreign_income", "Did either of you earn wages or rent outside Germany, or live abroad for part of the year?", [], ""),
+ ("severance", "Did either of you receive severance pay?", ["severance"], "the wage statement and termination agreement"),
+ ("transfers", "Did you send money to parents or other relatives you support?", ["support"], "bank transfer receipts and the official declaration of need (Unterhaltserklärung)"),
+ ("flights", "Did you pay yourself for flights, trains or hotels for work?", ["work_travel", "double_travel"], "tickets plus something that shows the work purpose"),
+ ("equipment", "Did you buy things you use for work (laptop, phone, desk, chair, books)?", ["work_equipment", "work_phone"], "invoices"),
+ ("training", "Did you pay for courses, exams, language classes for work, or a second degree?", ["work_training"], "invoices and proof of payment"),
+ ("moving", "Did you move home because of a job?", ["work_moving"], "removal, travel and double-rent receipts"),
+ ("craft", "Did you pay for tradespeople, cleaning, gardening, or a yearly service charge (Nebenkosten)?", ["craftsman", "household", "minijob_home"], "invoices paid by bank transfer; tenants: the landlord's service charge statement"),
+ ("energy", "Did you renovate your own home to save energy (heating, windows, insulation)?", ["energy"], "the contractor's certificate on the official form"),
+ ("insurance", "Do you pay for liability, accident, disability or term life insurance, or a private or basic pension?", ["insurance_other", "ruerup", "riester", "health_private"], "the yearly insurance statements"),
+ ("donations", "Did you donate or pay membership fees to a charity?", ["donation"], "donation receipts (up to 300 EUR a bank statement is enough)"),
+ ("medical", "Did you pay for dentist, glasses, medicine, hospital or therapy yourselves?", ["medical"], "receipts and prescriptions"),
+ ("church_direct", "Did you pay or get back church tax or income tax with a tax bill this year?", ["church_paid", "church_refund", "prepaid"], "the tax bill (Steuerbescheid) and prepayment notice"),
+]
+
+
+def item(level, id, title, why, go):
+    return {"level": level, "id": id, "title": title, "why": why, "go": go}
+
+
+def missing(year, pr, facts, scanned):
+    """facts: everything not rejected."""
+    out = []
+    A = lambda *a: out.append(item(*a))
+    has = lambda *cats: any(f["cat"] in cats for f in facts)
+    if not scanned:
+        A("must", "scan", "Your folder has not been read yet", "Choose the folder and start reading.", "docs")
+    if not pr.get("status"):
+        A("must", "status", "Family status is missing", "It decides the tax table and whether you can file together.", "family")
+    if not pr.get("state"):
+        A("must", "state", "Federal state is missing", "Church tax is 8% in Bavaria and Baden-Württemberg, 9% elsewhere.", "family")
+    couple = E.married(pr)
+    for w in ("A", "B") if couple else ("A",):
+        q = pr.get(w) or {}
+        nm = q.get("name") or ("you" if w == "A" else "your spouse")
+        if not q.get("name"):
+            A("must", f"name_{w}", f"Name of {nm} is missing", "Names are how papers are matched to the right person.", "family")
+        if not q.get("work"):
+            A("must", f"work_{w}", f"Did {nm} work in {year}?", "Say employed, self-employed, both or no work.", "jobs")
+            continue
+        if q["work"] in ("employed", "both"):
+            jobs = q.get("jobs") or []
+            wages = [f for f in facts if f["cat"] == "wage_gross" and f["person"] == w]
+            if not jobs:
+                A("must", f"jobs_{w}", f"Add the job or jobs of {nm}", "Commute and home-office days are usually the largest deductions.", "jobs")
+            if len(wages) < max(1, len(jobs)):
+                A("must", f"lstb_{w}", f"Annual wage statement missing for {nm} ({len(wages)} of {max(1, len(jobs))})", "Lohnsteuerbescheinigung: one per employer. Ask payroll or fetch it with Belegabruf in Mein ELSTER.", "docs")
+            elif not any(f["cat"] == "wage_tax" and f["person"] == w for f in facts):
+                A("must", f"lst_{w}", f"No wage tax found for {nm}", "Without field 4 of the wage statement the refund is wrong.", "check")
+            for n, j in enumerate(jobs):
+                lab = j.get("employer") or f"job {n + 1}"
+                if j.get("km") in (None, "") or j.get("office_days") in (None, ""):
+                    A("must", f"km_{w}{n}", f"{lab}: distance and office days", "One-way km and days travelled give the commuting allowance.", "jobs")
+                if j.get("home_days") in (None, ""):
+                    A("should", f"ho_{w}{n}", f"{lab}: home-office days", f"{P.YEARS[year]['home_day']} EUR for each day worked mainly at home.", "jobs")
+        if q["work"] in ("self", "both") and not has("self_profit"):
+            A("must", f"self_{w}", f"Profit from self-employment missing for {nm}", "Needed for Anlage S or G.", "docs")
+        dh = q.get("second_home") or {}
+        if dh.get("active"):
+            if not any(f["cat"] == "double_rent" for f in facts):
+                A("must", f"dh_{w}", "Rent of the second home is missing", "Contract and payments; up to 1,000 EUR a month.", "docs")
+            if not dh.get("trips"):
+                A("should", f"dht_{w}", "How many trips home from the second home?", "One a week counts.", "jobs")
+    if pr.get("has_children") is None and not pr.get("children"):
+        A("must", "kids", "Do you have children?", "Say yes or no.", "children")
+    if pr.get("has_children") == "yes" and not pr.get("children"):
+        A("must", "kids_add", "Add your children", "Allowances, childcare, school and study depend on it.", "children")
+    for n, c in enumerate(pr.get("children") or []):
+        nm, age, me = c.get("name") or f"child {n + 1}", E.child_age(c, year), E.child_key(c, n)
+        if age is None:
+            A("must", f"birth_{n}", f"Date of birth of {nm}", "Age decides which reliefs apply.", "children")
+            continue
+        if not c.get("tax_id"):
+            A("should", f"kid_id_{n}", f"Have the tax ID of {nm} ready", "Anlage Kind asks for it. The app does not store the number.", "children")
+        if age <= 14 and not any(f["cat"] == "childcare" and f["person"] == me for f in facts) and c.get("childcare") != "no":
+            A("should", f"care_{n}", f"Childcare for {nm}?", f"Kita, childminder or after-school care: {int(P.YEARS[year]['childcare_pct'] * 100)}% counts, up to {P.YEARS[year]['childcare_cap']} EUR.", "children")
+        if age >= 18:
+            if not c.get("education"):
+                A("must", f"edu_{n}", f"Was {nm} studying or in training?", "Over 18, a child only counts while in education (up to 25).", "children")
+            elif not c.get("study_place"):
+                A("should", f"place_{n}", f"Where does {nm} study, and does the child live there?", f"Living away from home gives {P.YEARS[year]['training_allow']} EUR.", "children")
+            if age > 25 and E.child_months(c):
+                A("must", f"old_{n}", f"{nm} is over 25", "Child benefit normally ends at 25. Set the months to 0 unless an exception applies.", "children")
+        if (c.get("country") or "DE").upper() != "DE" and not c.get("factor"):
+            A("must", f"cg_{n}", f"Country group for {nm}", "Amounts are cut to 3/4, 1/2 or 1/4 for some countries.", "children")
+    if not pr.get("homes"):
+        A("must", "home", "Where did you live, and do you own property?", "Rented, owned or let property all have different reliefs.", "homes")
+    for n, h in enumerate(pr.get("homes") or []):
+        lab, ref = h.get("label") or f"home {n + 1}", h.get("id") or str(n)
+        if h.get("use") == "let":
+            if not any(f["cat"] == "rent_income" and f.get("ref") == ref for f in facts):
+                A("must", f"ri_{ref}", f"{lab}: rent received", "Tenant payments or the rental contract. Link the item to this property.", "check")
+            for k, t in (("price", "purchase price"), ("built", "year built"), ("bought", "purchase date"), ("land_pct", "land share in %")):
+                if h.get(k) in (None, ""):
+                    A("must", f"{k}_{ref}", f"{lab}: {t}", "Needed for depreciation (AfA), often the largest rental deduction.", "homes")
+            if not any(f["cat"] == "rent_interest" and f.get("ref") == ref for f in facts):
+                A("should", f"int_{ref}", f"{lab}: loan interest", "The bank's annual statement separates interest from repayment.", "docs")
+    t = pr.get("topics") or {}
+    for id, q, cats, look in TOPICS:
+        a = t.get(id)
+        found = has(*cats)
+        if id in ("foreign_broker", "depot"):
+            found = any(f["cat"] in cats and f.get("de_tax") == ("no" if id == "foreign_broker" else "yes") for f in facts)
+        if found and a != "no" and id != "foreign_broker":
+            continue
+        if found and a == "no":
+            A("must", f"c_{id}", f"You said no, but papers show otherwise: {q[0].lower() + q[1:]}", "Correct the answer, or leave the item out.", "check")
+            continue
+        if a not in ("yes", "no"):
+            A("must" if id in ("depot", "foreign_broker", "benefits", "foreign_income", "transfers") else "should", f"t_{id}", q, "Answer yes or no.", "topics")
+        elif a == "yes" and cats and not found:
+            A("must", f"d_{id}", f"You said yes: {q[0].lower() + q[1:]}", f"No paper found. Look for {look}.", "docs")
+    if any(f["cat"] in KAP and not f.get("de_tax") for f in facts):
+        A("must", "de_tax", "Investment income: was German tax withheld?", "It decides which line of Anlage KAP applies and whether you must file.", "check")
+    if t.get("foreign_income") == "yes":
+        A("must", "x_foreign", "Income earned abroad is not calculated here", "Tax treaties decide this (Anlage AUS, N-AUS, WA-ESt). Please get advice for this part.", "topics")
+    if t.get("transfers") == "yes" and not pr.get("support"):
+        A("must", "support", "Who did you send money to?", "Relation, country and the person's own income decide how much counts.", "support")
+    for cat, title, why in (("transfer_unclear", "money transfer(s) with unknown purpose", "Support for a relative counts. Gifts, savings and loans do not."),
+                            ("flight_unclear", "flight(s) or trip(s) with unknown purpose", "Work trips and weekly trips home from a second home count. Holidays do not.")):
+        k = [f for f in facts if f["cat"] == cat]
+        if k:
+            A("must", cat, f"{len(k)} {title}", why, "check")
+    if pr.get("status") == "separated":
+        A("should", "sep", "Did you still live together for part of the year?", "If yes, joint filing is allowed for that year: choose Married.", "family")
+    return out
+
+
+def add(facts, cat, amount, **k):
+    return facts + [{"cat": cat, "amount": str(amount), "person": "A", "date": "", **k}]
+
+
+def savings(year, pr, facts, res):
+    """Ideas with a number from re-running the calculation, never from the AI."""
+    out = []
+    p = P.YEARS[year]
+    base = D(res["refund"])
+    gain = lambda fx, prof=pr: D(E.assess(year, prof, fx)["refund"]) - base
+    law = lambda s: s
+
+    def I(title, detail, law, eur=None):
+        out.append({"title": title, "detail": detail, "law": law, "eur": None if eur is None else str(E.cents(eur))})
+    for w in res["who"]:
+        k = res["work"][w]
+        room = D(k["lump"]) - D(k["actual"])
+        nm = (pr.get(w) or {}).get("name") or ("You" if w == "A" else "Spouse")
+        if D(k["gross"]) <= 0:
+            continue
+        if room > 0:
+            I(f"{nm}: {E.cents(room)} EUR below the work-cost lump sum", "Work receipts only start to pay off above it. Check commute, home-office days, equipment, phone and training first.", "§ 9a")
+        else:
+            I(f"{nm}: every further 100 EUR of work costs counts", "You are above the lump sum, so small receipts are worth finding.", "§ 9", gain(add(facts, "work_other", 100, person=w)))
+    have = lambda *c: any(f["cat"] in c for f in facts)
+    if not have("craftsman", "household"):
+        I("Service charge statement or tradespeople", "Example: 500 EUR of labour cost. Tenants find it in the yearly Nebenkosten statement: caretaker, cleaning, chimney sweep, lift.", "§ 35a", gain(add(facts, "craftsman", 500)))
+    if D(res["saver_unused"]) > 0 and have("cap_tax") and D(res["cap_taxable"]) == 0:
+        I("Get back withheld investment tax", "Your saver's allowance is not used up. File Anlage KAP and apply for the check (§ 32d(4)). Set exemption orders (Freistellungsauftrag) for next year.", "§ 20(9)")
+    if have("cap_stock_loss") and not have("cap_stock_gain"):
+        I("Share losses at one bank can offset gains at another", "Ask the bank for a loss certificate (Verlustbescheinigung) by 15 December of the year; otherwise the loss stays in that bank's pot.", "§ 20(6), § 43a(3)")
+    if E.married(pr) and res.get("better") == "separate":
+        I("Filing separately looks better", "The estimate gives a higher total refund with two separate returns.", "§ 26a", D(res["separate_refund"]) - base)
+    for n, c in enumerate(pr.get("children") or []):
+        age = E.child_age(c, year)
+        if age and age >= 18 and c.get("education"):
+            I(f"{c.get('name') or 'Child'}: own tax return for study costs", "Parents cannot deduct tuition. In a second degree (e.g. a master's) the child can declare the costs as a loss and use it in the first working years.", "§ 9(6), § 10d")
+    if D(res["medical_gap"]) > 0 and have("medical"):
+        I(f"Medical costs: {res['medical_gap']} EUR below your own share", "Bundle treatments (glasses, dental work) in one year to get above it.", "§ 33")
+    if res["insurance_room"]:
+        I("Other insurance still counts for you", "Your health and care contributions are below the limit, so liability, accident and disability cover lower the tax.", "§ 10(4)", gain(add(facts, "insurance_other", 100)))
+    if not have("ruerup"):
+        I("For next year: basic pension (Rürup)", "Example: 1,000 EUR paid in. The money is locked until retirement, so only if you want the pension anyway.", "§ 10(1) no. 2b", gain(add(facts, "ruerup", 1000)))
+    return out
