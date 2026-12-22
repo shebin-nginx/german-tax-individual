@@ -39,7 +39,7 @@ def listing(folder):
             if n.startswith(".") or n.startswith("~$"):
                 continue
             p = Path(base) / n
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()     # "/" inside the app on every system
             if p.is_symlink():
                 skipped.append({"file": rel, "why": "link to another place"})
             elif p.suffix.lower() not in KNOWN:

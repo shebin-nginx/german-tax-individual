@@ -226,7 +226,7 @@ def plan(x):
             continue
         stem, ext, n = Path(rel).stem, Path(rel).suffix, 1
         while True:
-            t = str(Path(to) / (f"{stem}{ext}" if n == 1 else f"{stem} ({n}){ext}"))
+            t = (Path(to) / (f"{stem}{ext}" if n == 1 else f"{stem} ({n}){ext}")).as_posix()
             if t.lower() not in taken and not (root / t).exists():
                 break
             n += 1
