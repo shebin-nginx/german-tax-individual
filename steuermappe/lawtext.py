@@ -146,7 +146,7 @@ def keep(year, book):
     f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = f.with_suffix(".tmp")
     tmp.write_bytes(pack(book))
-    tmp.replace(f)
+    store.replace(tmp, f)
 
 
 def before(year):

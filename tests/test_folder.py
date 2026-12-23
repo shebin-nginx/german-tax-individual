@@ -1,5 +1,5 @@
 """One folder with papers of many years: sorting, moving, undoing, reading. No AI: its answers are made up here."""
-import tempfile, threading, time, unittest, urllib.error, urllib.request
+import os, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 from unittest import mock
 from steuermappe import documents, extract, runtimes, server, sorter, store
@@ -55,6 +55,34 @@ class Base(unittest.TestCase):
 
     def tree(self):
         return {f.relative_to(self.dir).as_posix(): f.read_bytes() for f in self.dir.rglob("*") if f.is_file()}
+
+
+class Saving(Base):
+    def test_a_file_that_is_being_read_can_be_saved(self):
+        """Windows refuses to replace a file while the page or a virus scanner has it open."""
+        store.write_json("x", "a", {"n": 0})
+        done, real, tries = threading.Event(), os.replace, []
+
+        def look():
+            while not done.is_set():
+                self.assertIn("n", store.read_json("x", "a"))
+
+        def busy(a, b):
+            tries.append(a)
+            if len(tries) < 3:
+                raise PermissionError(13, "Access is denied")
+            real(a, b)
+        t = threading.Thread(target=look)
+        t.start()
+        try:
+            for n in range(40):
+                store.write_json("x", "a", {"n": n})
+            with mock.patch("os.replace", busy):
+                store.write_json("x", "a", {"n": 99})
+        finally:
+            done.set()
+            t.join()
+        self.assertEqual((store.read_json("x", "a"), len(tries)), ({"n": 99}, 3))
 
 
 class Moving(Base):

@@ -1,5 +1,5 @@
 """One JSON file per folder and tax year, readable only by this user. Files in the tax folder are only moved when the person asks for it (sorter.py)."""
-import hashlib, json, os, re, sys, tempfile, threading
+import hashlib, json, os, re, sys, tempfile, threading, time
 from pathlib import Path
 
 def home():
@@ -14,6 +14,24 @@ def home():
 
 ROOT = home()
 LOCK = threading.RLock()
+FILES = threading.Lock()                                 # held for a moment only: Windows cannot replace a file that is being read
+
+
+def text(path):
+    with FILES:
+        return path.read_text(encoding="utf8")
+
+
+def replace(new, path):
+    """Put a finished file in place. On Windows a virus scanner may hold the old one for a moment."""
+    for wait in (.05, .1, .2, .4, .8, 0):
+        try:
+            with FILES:
+                return os.replace(new, path)
+        except PermissionError:
+            if not wait:
+                raise
+        time.sleep(wait)
 
 
 def _write(path, obj):
@@ -23,16 +41,16 @@ def _write(path, obj):
         json.dump(obj, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    replace(tmp, path)
 
 
 def _read(path):
     try:
-        return json.loads(path.read_text(encoding="utf8"))
+        return json.loads(text(path))
     except FileNotFoundError:
         return None
     except ValueError:                                   # damaged: put aside, so that one bad file never stops the app
-        os.replace(path, path.with_suffix(".damaged"))
+        replace(path, path.with_suffix(".damaged"))
         return None
 
 
@@ -50,7 +68,8 @@ def write_json(kind, name, obj):
 
 
 def forget(kind, name):
-    (ROOT / kind / f"{name}.json").unlink(missing_ok=True)
+    with FILES:
+        (ROOT / kind / f"{name}.json").unlink(missing_ok=True)
 
 
 def cases(folder=None):

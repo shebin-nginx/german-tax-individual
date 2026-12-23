@@ -195,7 +195,7 @@ def raw(year):
     best, errors = None, []
     for p in files(year):
         try:
-            r = json.loads(p.read_text("utf8"))
+            r = json.loads(store.text(p))
             check(r)
             r["_mine"] = p.parent == user_dir()
             if not best or (r["checked"], r["_mine"]) >= (best["checked"], best["_mine"]):
@@ -272,7 +272,7 @@ def save(r):
     p = user_dir() / f"{r['year']}.json"
     with _lock:
         if p.exists():
-            store._write(user_dir() / "old" / f"{r['year']}.{dt.datetime.now():%Y%m%d%H%M%S}.json", json.loads(p.read_text("utf8")))
+            store._write(user_dir() / "old" / f"{r['year']}.{dt.datetime.now():%Y%m%d%H%M%S}.json", json.loads(store.text(p)))
         store._write(p, {k: v for k, v in r.items() if not k.startswith("_")})
 
 
@@ -289,6 +289,6 @@ def undo(year):
             raise ValueError("These rules came with the app; there is nothing to undo")
         old = sorted((user_dir() / "old").glob(f"{int(year)}.*.json")) if (user_dir() / "old").is_dir() else []
         if old:
-            old[-1].replace(p)
+            store.replace(old[-1], p)
         else:
-            p.replace(user_dir() / f"{int(year)}.json.off")
+            store.replace(p, user_dir() / f"{int(year)}.json.off")

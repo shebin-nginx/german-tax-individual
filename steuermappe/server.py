@@ -408,9 +408,10 @@ def a_moved(b):
             store.forget("cases", gone)
         x = sorter.load(sorter.fid(old))
         if x:
-            store.forget("folders", x["id"])
+            gone = x["id"]
             x.update(folder=str(new), id=sorter.fid(new))
             sorter.save(x)
+            store.forget("folders", gone)
     return a_open({"folder": str(new)})
 
 
