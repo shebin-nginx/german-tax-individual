@@ -135,7 +135,7 @@ function redraw() {                                      // and leave the cursor
   draw(); if (at >= 0 && !down) all()[at]?.focus({ preventScroll: true });
 }
 function draw() {
-  if (Date.now() - down < 700) return void setTimeout(draw, 40);
+  if (Date.now() - down < 700) return void setTimeout(redraw, 40);
   if (!$("nav")) $("#app").replaceChildren(h("div", { class: "shell" }, h("nav", { "aria-label": "Steps" }), h("main", {}, h("div", { class: "bar" }), h("div", { id: "page" }))));
   head(); $("#page").replaceChildren(...(page === "folder" ? folderPage() : page === "rules" ? rules() : PAGES[page][1]()).flat(9).filter(Boolean));
 }
