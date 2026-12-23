@@ -116,7 +116,7 @@ function head() {
   const link = (k, t, f, n) => h("button", { type: "button", "aria-current": k === page ? "page" : null, onclick: f }, t, n ? h("span", { class: "count" }, n) : null), inCase = S && PAGES[page];
   const c = inCase ? counts() : {};
   nav.replaceChildren(...[h("div", { class: "brand" }, "Steuermappe"), F ? link("folder", "Folder and years", () => toFolder()) : null,
-    inCase ? [h("label", { class: "yearpick" }, "Tax year", h("select", { onchange: e => openCase(Number(e.target.value)) }, S.years.map(y => { const o = h("option", { value: y.year }, y.year); o.selected = y.year === S.case.year; return o; }))),
+    inCase ? [h("label", { class: "yearpick" }, "Tax year", h("select", { onchange: e => openCase(Number(e.target.value)).catch(head) }, S.years.map(y => { const o = h("option", { value: y.year }, y.year); o.selected = y.year === S.case.year; return o; }))),
       Object.entries(PAGES).map(([k, [t]]) => link(k, t, () => go(k), c[k]))] : F ? F.years.filter(y => y.case).map(y => link("y" + y.year, String(y.year), () => openCase(y.year), y.open)) : null,
     h("hr"), link("rules", "Tax rules", () => rulesPage(S ? S.case.year : null)), link("start", "Other folder", start), boot.app ? link("quit", "Quit", quit) : null].flat(9).filter(Boolean));
   bar.replaceChildren(); bar.hidden = !inCase; if (!inCase) return;
@@ -286,7 +286,7 @@ function result() {
 
 /* ---- start screen ---- */
 async function start() {
-  boot = await api("start"); S = F = ticked = null; page = "start";
+  boot = await api("start"); do await flush(); while (dirty); S = F = ticked = null; page = "start";
   let folder = "";
   const inp = h("input", { placeholder: boot.place === "PC" ? "C:\\Users\\you\\Documents\\Tax" : "/Users/you/Documents/Tax", oninput: e => folder = e.target.value, "aria-label": "Folder" });
   const open = async (f, old) => { if (!f) return toast("Choose a folder first"); setF(await api(old ? "moved" : "open", { folder: f, old })); page = "folder"; draw(); };

@@ -13,6 +13,7 @@ KEY = secrets.token_urlsafe(24)
 JOBS = {}                   # folder id -> what is running for it
 SERVER = {}
 BLOCK = {"year", "currency", "duplicate", "payslip", "in_total", "changed", "labour", "overlap", "which_year", "other_year"}      # not even in the draft until a person confirms
+TRANSFER, UNCLEAR = {"support", "transfer_unclear"}, {"transfer_unclear", "flight_unclear"}
 
 
 def usable(facts, confirmed):
@@ -27,8 +28,9 @@ def day(f):
 
 
 def same_payment(a, b):
-    """The same money in two papers: a copy, or an invoice and the bank line that paid it."""
-    if a["doc"] == b["doc"] or a["cat"] != b["cat"] or engine.d(a["amount"]) != engine.d(b["amount"]):
+    """The same money in two papers: a copy, or an invoice and the bank line that paid it. What is still unclear may be anything."""
+    both = {a["cat"], b["cat"]}
+    if a["doc"] == b["doc"] or len(both) > 1 and not both & UNCLEAR or engine.d(a["amount"]) != engine.d(b["amount"]):
         return False
     if a["person"] != b["person"] and all(f["person"].startswith("child:") for f in (a, b)):
         return False                            # two children cost the same
@@ -36,7 +38,7 @@ def same_payment(a, b):
     if not x or not y:
         return True
     bank = [f.get("kind") == "bank_statement" for f in (a, b)]
-    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 10)
+    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 3 if both <= TRANSFER else 10)       # money sent on two days was sent twice
 
 
 WAGE = ("wage_", "pension_", "health_e", "care_e", "unemp_ee")
@@ -59,36 +61,49 @@ def overlap(live):
 
 def twins(live):
     """[(the one that counts, the same money again)]. The accepted one counts, then the better proof: certificate, invoice, bank line."""
-    rank = lambda f: (f["status"] != "ok", {"bank_statement": 2, "payslip": 2}.get(f.get("kind"), 1), f["doc"], f["date"])
-    kept, used, out = [], set(), []
+    rank = lambda f: (f["status"] != "ok", f["cat"] in UNCLEAR, {"bank_statement": 2, "payslip": 2}.get(f.get("kind"), 1), f["doc"], f["date"])
+    kept, used, out = {}, set(), []
     for f in sorted(live, key=rank):
-        twin = next((k for k in sorted(kept, key=lambda k: abs(((day(k) or dt.date.min) - (day(f) or dt.date.min)).days)) if (id(k), f["doc"]) not in used and same_payment(k, f)), None)
+        near = kept.setdefault(engine.d(f["amount"]), [])
+        twin = next((k for k in sorted(near, key=lambda k: abs(((day(k) or dt.date.min) - (day(f) or dt.date.min)).days)) if (id(k), f["doc"]) not in used and same_payment(k, f)), None)
         if twin:
             used.add((id(twin), f["doc"]))      # one invoice explains one line per paper
             out.append((twin, f))
         else:
-            kept.append(f)
+            near.append(f)
     return out
 
 
-def alive(facts):
-    return [f for f in facts if f["status"] != "no" and f["cat"] not in NO_EFFECT and f["doc"]]
+def alive(facts, skip=NO_EFFECT):
+    return [f for f in facts if f["status"] != "no" and f["cat"] not in skip and f["doc"]]
 
 
 def across(live, theirs):
     """An invoice of December and the payment of January: one of the two years only. The day of payment decides, so the bank line counts, or else the later paper."""
-    free = lambda fs: [f for f in fs if day(f) and id(f) not in {id(x) for pair in twins(fs) for x in pair}]
-    others, bank = free(theirs), lambda f: f.get("kind") == "bank_statement"
+    bank = lambda f: f.get("kind") == "bank_statement"
+
+    def free(fs):                               # without what its own year explains: a copy, and an invoice together with the bank line that paid it
+        off = {id(x) for k, f in twins(fs) for x in ((k, f) if bank(k) != bank(f) else (f,))}
+        return [f for f in fs if day(f) and id(f) not in off]
+    line = lambda f: (f["doc"], f["cat"], f["amount"], f["date"])                    # one line of a paper can be accepted in both years
+    others = {}
+    for k in free(theirs):
+        others.setdefault(engine.d(k["amount"]), []).append(k)
     for f in free(live):
-        k = next((k for k in others if same_payment(k, f)), None)
+        near = others.get(engine.d(f["amount"]), [])
+        k = next((k for k in near if same_payment(k, f) or line(k) == line(f)), None)
         if k:
-            others.remove(k)
+            near.remove(k)
             if f["status"] != "ok" and (k["status"] == "ok" or (bank(k), day(k)) > (bank(f), day(f))):
                 f["flags"].append("other_year")
 
 
 def mark(c, cs=None):
-    """Flag what is probably counted twice, also in the year before or after."""
+    """Flag what is dated in another year, and what is probably counted twice, also in the year before or after."""
+    for f in c["facts"]:                        # a day can be corrected, and a paper can be put into another year
+        if f["doc"] and f["cat"] not in OFFICE:
+            other = f["date"][:4] not in ("", str(c["year"]))
+            f["flags"] = [x for x in f["flags"] if x not in ("year", "which_year") or (other if x == "year" else not f["date"])] + ["year"] * (other and "year" not in f["flags"])
     mark_duplicates(c["facts"], [o["facts"] for o in cs or store.cases(c["folder"]) if abs(o["year"] - c["year"]) == 1])
 
 
@@ -97,7 +112,7 @@ def mark_duplicates(facts, near=()):
     live = alive(facts)
     for f in facts:
         f["flags"] = [x for x in f["flags"] if x not in ("duplicate", "payslip", "in_total", "labour", "overlap", "other_year")]
-    for _, f in twins(live):
+    for _, f in twins(alive(facts, NO_EFFECT - UNCLEAR)):
         if f["status"] != "ok":
             f["flags"].append("duplicate")
     for fs in near:
@@ -175,12 +190,13 @@ def folder_view(fid):
         d = {"year": y, "files": count.get(y, 0), "rules": "ready" if y in ok else "look up" if update.possible(y) else "none"}
         if y in have and y in ok:
             c = have[y]
+            mark(c, list(have.values()))        # what is left out or accepted in one year changes the next one
             facts = refresh(c)
             d.update(case=c["id"], read=sum(v["state"] == "read" and (x["files"].get(k) or {}).get("sha") == v["sha"] for k, v in c["docs"].items()), open=sum(f["status"] == "new" for f in facts),
                      refund=engine.assess(y, c["profile"], usable(facts, False))["refund"] if facts else None)
         ys.append(d)
     plan = sorter.plan(x)
-    return {"id": fid, "folder": x["folder"], "looked": x.get("looked"), "files": [{"file": k, **{a: v.get(a) for a in ("years", "group", "why", "sure", "by", "copy_of", "bad")}} for k, v in x["files"].items()],
+    return {"id": fid, "folder": x["folder"], "looked": x.get("looked"), "files": [{"file": k, **{a: v.get(a) for a in ("years", "group", "why", "sure", "by", "copy_of")}} for k, v in x["files"].items()],
             "skipped": x.get("skipped") or [], "years": ys, "plan": [{"from": a, "to": b} for a, b in plan], "undo": len(x["moves"][-1]["pairs"]) if x["moves"] else 0,
             "job": job, "groups": {k: v[0] for k, v in sorter.GROUPS.items()}, "all_years": sorted(ok, reverse=True), "runtime": x.get("runtime") or "", "model": x.get("model") or ""}
 
@@ -204,9 +220,9 @@ def work(fid, kind, fn):
 
 def look(fid, folder):
     def go(job):
-        sorter.scan(folder, lambda d, t: job.update(done=d, total=t), lambda: job["stop"])
+        newer = sorter.scan(folder, lambda d, t: job.update(done=d, total=t), lambda: job["stop"])["newer"]
         with store.LOCK:
-            sync(sorter.load(fid))
+            sync(sorter.load(fid), newer)
     work(fid, "look", go)
 
 
@@ -218,12 +234,8 @@ def aside(cs, c, sha):
     """What the person decided about this paper while it was in this year before. From another year only as a proposal to check."""
     mine = c.get("aside", {}).pop(sha, None)
     if mine is None:
-        mine = [proposal(f) for o in cs if o is not c for f in o.get("aside", {}).get(sha, [])]
+        mine = [extract.proposal(f) for o in cs if o is not c for f in o.get("aside", {}).get(sha, [])]
     return mine
-
-
-def proposal(f):
-    return {**f, "status": "new", "flags": sorted({*f["flags"], "changed"})}
 
 
 def put_aside(cs, c, sha, mine):
@@ -234,7 +246,7 @@ def put_aside(cs, c, sha, mine):
         for f in mine:
             n = next((n for n, k in enumerate(old) if (k["id"], k.get("orig")) == (f["id"], f.get("orig"))), len(old))
             if n == len(old) or not same(old[n], f):
-                old[n:n + 1] = [proposal(f)]
+                old[n:n + 1] = [extract.proposal(f)]
 
 
 def put(cs, c, rel, sha, res, by, years):
@@ -244,15 +256,18 @@ def put(cs, c, rel, sha, res, by, years):
         return
     c["docs"][rel] = {"sha": sha, "state": "read", "by": by, "years": years, **{k: res.get(k) for k in ("doc_type", "summary", "pages", "note", "scan", "kind")}}
     here, own = [f for f in c["facts"] if f["doc"] == rel], lambda f: f["id"].startswith(sha[:12])
-    mine = here if was else [f for f in c["facts"] if own(f)] or aside(cs, c, sha)
+    mine = here if "years" in was else [f for f in c["facts"] if own(f)]                 # "years": it was read before, even if the last try failed
+    if was.get("years") != years:
+        known = {f["id"] for f in mine if extract.decided(f)}
+        mine = mine + [f for f in aside(cs, c, sha) if f["id"] not in known]
     for f in mine:
         if f.get("was") and own(f) and was.get("years") != years:            # it was gone for a while, or in another year, and is back as it was
             f["status"], f["flags"] = f.pop("was")
     taken = {id(f) for f in mine}
     gone = [{**f, "doc": f"{rel} (removed)"} for f in here if id(f) not in taken and extract.decided(f)]       # of another paper that had this name
     c["facts"] = [f for f in c["facts"] if f["doc"] != rel and id(f) not in taken] + gone
-    rows = extract.keep_decisions(mine, extract.to_facts(res, rel, sha, c["year"], c["profile"], years), bool(was) and was.get("sha") != sha)
-    if was and was.get("years") != years:
+    rows = extract.keep_decisions(mine, extract.to_facts(res, rel, sha, c["year"], c["profile"], years), "years" in was and was["sha"] != sha)
+    if was.get("years") != years:
         for f in rows:                          # its day belongs to another year of this paper now, and it is listed there
             if f["date"][:4] not in ("", str(c["year"])) and int(f["date"][:4]) in years:
                 extract.ask_again(f)
@@ -269,10 +284,14 @@ def renames(x, c, where):
     return {**{rel: f"{rel} (removed)" for rel in out.values() if rel in c["docs"] and rel not in out}, **out}       # its name now belongs to another paper
 
 
-def sync(x):
-    """Make every tax year of the folder fit the current list of files: moved, renamed, deleted, or put into another year."""
+def sync(x, newer={}):
+    """Make every tax year of the folder fit the current list of files: moved, renamed, deleted, or put into another year. newer: {a file that was saved again: its new content}."""
     where = {f["sha"]: rel for rel, f in sorted(x["files"].items()) if f["sha"] and not f.get("copy_of")}
     cs = store.cases(x["folder"])
+    for before, sha in newer.items():              # saved again: what was decided in a year it is not in now goes along as a question
+        for c in cs:
+            if before in c.get("aside", {}):
+                c["aside"].setdefault(sha, [extract.proposal(f) for f in c["aside"][before]])
     for c in cs:
         new = renames(x, c, where)
         c["docs"] = {new.get(rel, rel): d for rel, d in c["docs"].items()}
@@ -283,6 +302,9 @@ def sync(x):
             other = f and f["sha"] and f["sha"] != d.get("sha")
             if not f or f.get("copy_of") or other and not belongs(f, c["year"]):     # gone, or replaced: what was decided stays, but must be looked at again
                 c["docs"].pop(rel)
+                asked = [k for k in c["facts"] if k["doc"] == rel and k.get("proposal")]
+                if asked:
+                    c.setdefault("aside", {})[d["sha"]] = asked
                 c["facts"] = [k for k in c["facts"] if k["doc"] != rel or extract.decided(k)]
                 for k in c["facts"]:
                     if k["doc"] == rel:
@@ -361,16 +383,16 @@ def read(fid, years, runtime, model):
                     if c["year"] not in years or not g:
                         continue
                     if err and (belongs(g, c["year"]) or not g["years"]):
-                        c["docs"][rel] = {"sha": h, "state": "failed", "summary": err}
+                        c["docs"][rel] = {**(c["docs"].get(rel) or {"sha": h}), "state": "failed", "summary": err}
                     elif res and belongs(g, c["year"]):
                         put(cs, c, rel, h, res, by, g["years"])
                         mark(c, cs)
-                    elif rel in c["docs"] and c["docs"][rel]["state"] == "failed":
-                        c["docs"].pop(rel)
                     store.save(c)
                 job["done"] += 1
         with cf.ThreadPoolExecutor(1 if runtime == "ollama" else 4) as ex:
             list(ex.map(one, todo))
+        with store.LOCK:                        # the AI may have put a paper into another year
+            sync(sorter.load(fid))
     work(fid, "read", go)
 
 
@@ -466,7 +488,7 @@ def a_moved(b):
             raise ValueError("There are already answers for this folder")
         papers = (sorter.load(sorter.fid(old)) or {}).get("files") or {}
         known = {f["sha"] for f in papers.values()}
-        if papers and not any((new / rel).is_file() for rel in papers) and not any(documents.sha(new / rel) in known for rel in documents.listing(new)[0]):
+        if papers and 2 * sum((new / rel).is_file() for rel in papers) < len(papers) and not any(documents.sha(new / rel) in known for rel in documents.listing(new)[0]):
             raise ValueError("None of your papers is in this folder. Choose the folder that was moved")
         for c in there:
             store.forget("cases", c["id"])
@@ -710,7 +732,8 @@ def a_fact(b):
             f = clean({"id": uuid.uuid4().hex[:12], "cat": "private", "amount": "0", "currency": "EUR", "person": "A", "date": "", "vendor": "", "note": "",
                        "doc": "", "page": 0, "quote": "", "flags": [], "status": "ok", "ref": "", "de_tax": ""}, new, known)
             c["facts"].append(f)
-        f.pop("was", None)
+        for k in ("was", "proposal"):
+            f.pop(k, None)
         if new.get("status") == "ok":
             f["flags"] = [x for x in f["flags"] if x != "changed"]
         if f["currency"] == "EUR":

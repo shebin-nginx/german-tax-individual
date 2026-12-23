@@ -1,5 +1,6 @@
 """Turn files in the chosen folder into text and page images, locally."""
-import datetime as dt, email, email.policy, hashlib, html, html.parser, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
+import datetime as dt, email, email.policy, hashlib, html, html.parser, math, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
+from collections import Counter
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -111,12 +112,15 @@ PDF = threading.Lock()                       # the PDF library must not be used 
 
 def layout(page):
     """Text of a PDF page with its columns kept, like on paper: forms are unreadable without them."""
+    import pypdfium2.raw as c
     tp = page.get_textpage()
-    turn = {90: lambda a, b, c, d: (b, -c, d, -a), 180: lambda a, b, c, d: (-c, -d, -a, -b), 270: lambda a, b, c, d: (-d, a, -b, c)}.get(page.get_rotation(), lambda *b: b)       # as it is shown
     rows, n = [], tp.count_chars()
     text = tp.get_text_range() if n else ""
     if len(text) != n:                       # characters and positions do not match one to one
         return text
+    # the way most of its letters stand: a sheet can lie on its side, and some are turned back for the reader and some are not
+    way = Counter(round(c.FPDFText_GetCharAngle(tp, i) / (math.pi / 2)) % 4 for i, ch in enumerate(text) if not ch.isspace()).most_common(1)
+    turn = {1: lambda a, b, c, d: (-d, a, -b, c), 2: lambda a, b, c, d: (-c, -d, -a, -b), 3: lambda a, b, c, d: (b, -c, d, -a)}.get(way[0][0] if way else 0, lambda *b: b)
     boxes = []
     for i, ch in enumerate(text):
         if ch.isspace() or ch == "\ufffe":
@@ -266,18 +270,36 @@ def web(code):
     return "".join(t.out)
 
 
+def shown(part):
+    """Is this part of a mail text that the mail program shows, and not a file?"""
+    return part.get_content_type() in ("text/plain", "text/html") and not part.is_attachment()
+
+
+def said(m):
+    """The text of a mail as a person sees it, also of a mail that was forwarded with it. Of several versions of one text
+    the one with the most amounts is taken: the other one is often empty or only a hint."""
+    head = "".join(f"{k}: {m[k]}\n" for k in ("Subject", "From", "Date") if m[k])
+    if m.is_multipart():
+        texts = [said(x) for x in m.iter_parts()]
+        if m.get_content_subtype() == "alternative":
+            texts = [max(reversed(texts), key=lambda t: (len(re.findall(r"\d[.,]\d\d(?!\d)|€|\bEUR\b", t)), len(t.split())), default="")]
+        return "\n".join([head, *texts])
+    if not shown(m):
+        return head
+    data = m.get_payload(decode=True)
+    try:
+        t = data.decode(m.get_content_charset() or "utf8")
+    except (LookupError, UnicodeDecodeError):
+        t = plain(data)
+    return "\n".join([head, re.sub(" +", " ", web(t)) if m.get_content_subtype() == "html" else t])
+
+
 def mail(path):
     """-> (what a saved mail says, names of its attachments)"""
     raw = Path(path).read_bytes()
     try:
         m = email.message_from_bytes(raw, policy=email.policy.default)
-        b, names = m.get_body(("plain", "html")), [a.get_filename() or a.get_content_type() for a in m.iter_attachments()]
-        data = b.get_payload(decode=True) if b else b""
-        try:
-            t = data.decode(b.get_content_charset() or "utf8") if b else ""
-        except (LookupError, UnicodeDecodeError):
-            t = plain(data)
-        out = "\n".join([*(f"{k}: {m[k]}" for k in ("Subject", "From", "Date") if m[k]), "", web(t) if b and b.get_content_subtype() == "html" else t])
+        names, out = [a.get_filename() or a.get_content_type() for a in m.walk() if not a.is_multipart() and not shown(a)], said(m)
         return (out if out.strip() or names else plain(raw)), names
     except Exception:                            # not a proper mail: show it as it is
         return plain(raw), []
@@ -352,9 +374,11 @@ def amounts(text):
             w = re.sub(r"[.,]", "", whole)
             if w.isdigit() and len(w) < 13:
                 found.add(int(w) * 100 + int(dec or 0))
-                if re.fullmatch(r"\d{1,3}\.\d{5}", s):      # euros and cents in columns without a gap: 77.09771
+                if re.fullmatch(r"\d{1,3}\.\d{5}", s):      # euros and cents in columns without a gap: 41.23456
                     found.add(int(w))
     # wage statements print euros and cents in separate columns
     for a, b in re.findall(r"(\d{1,3}(?:\.?\d{3})*)\s+(\d{2})(?!\d)", text):
         found.add(int(a.replace(".", "")) * 100 + int(b))
+    if re.search(r"(?<![\d.,])\d{1,3}\.\d{5}(?![\d.,])", text):          # no gap between them on this paper: 12300 is 123.00
+        found |= {int(n) for n in re.findall(r"(?<![\d.,])\d{3,5}(?![\d.,])", text)}
     return found

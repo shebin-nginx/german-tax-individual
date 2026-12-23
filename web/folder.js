@@ -26,7 +26,7 @@ async function pollFolder() {
       const fid = F.id, v = await api("folder", { id: fid }); if (!F || F.id !== fid) return;
       const changed = !same(F, v); setF(v);
       if (page === "folder") { if (changed) draw(); else progress(); }
-      else if (S && S.folder === fid) { take(await api("view", { id: id() })); if (PAGES[page]) page === "docs" || !F.job.running ? redraw() : head(); }
+      else if (S && S.folder === fid) { const was = P(); take(await api("view", { id: id() })); if (S && PAGES[page]) P() !== was || page === "docs" || !F.job.running ? redraw() : head(); }
     }
     if (F && F.job.error) toast(F.job.error);
   } finally { pollingF = false; }
@@ -73,7 +73,7 @@ function fileList() {
     h("div", { class: "scroll mt" }, h("table", { class: "files" }, h("tr", {}, ["Paper", "Year", "Kind"].map(t => h("th", {}, t))), shown.map(f => h("tr", {}, h("td", {}, btn(f.file, () => api("show", { folder: F.id, file: f.file }), "mini wrap"), h("div", { class: "small " + (f.sure ? "mute" : "late") }, f.why, " ", !f.sure && f.years.length ? btn("Yes, this is right", () => put(f, { years: f.years }), "mini") : null)), h("td", {}, pickYear(f)), h("td", {}, pickGroup(f))))))),
     F.skipped.length ? card(`${F.skipped.length} files the app cannot read`, h("ul", { class: "list" }, F.skipped.map(s => h("li", {}, h("span", {}, s.file), h("span", { class: "small mute" }, s.why))))) : null];
 }
-async function openCase(y) { S = await api("case", { id: F.id, year: y }); cat = await api("catalog", { year: y }); guideRows = byHand = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
+async function openCase(y) { const v = await api("case", { id: F.id, year: y }), k = await api("catalog", { year: y }); do await flush(); while (dirty); S = v; cat = k; guideRows = byHand = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
 async function toFolder(fid) { setF(await api("folder", { id: fid || F.id })); page = "folder"; draw(); }
 
 /* ---- Tax rules ---- */

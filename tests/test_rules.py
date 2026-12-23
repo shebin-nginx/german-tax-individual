@@ -1,5 +1,5 @@
 """The rule files that come with the app, and the updater. The AI is replaced: it answers right, wrong or invents things."""
-import copy, datetime as dt, re, tempfile, types, unittest
+import copy, datetime as dt, re, shutil, tempfile, types, unittest
 from pathlib import Path
 from unittest import mock
 from steuermappe import lawtext as L, rulebook as R, runtimes, server, store, update as U
@@ -173,8 +173,9 @@ class Update(unittest.TestCase):
         rule = {"kind": "special", "pct": 0.5, "cap": 600, "per": "person", "label": "Bicycle (Fahrrad)", "question": "Did you buy one?", "hint": "invoice", "form": ""} | k
         return {"id": "p10", "title": "Bicycle", "what": "Half of the price, at most 600 EUR", "law": "§ 10(1) no. 99", "quote": "50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro", "effect": "new_relief", "rule": rule}
 
-    def new_text(self):
-        return later(p10=("(2b)", "99. 50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro;\n(2b)"))
+    def new_text(self, more=""):
+        """more: a sentence in § 52"""
+        return later(p10=("(2b)", "99. 50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro;\n(2b)"), **{"p52": ("\n(5)", f"\n{more}\n(5)")} if more else {})
 
     def test_a_new_relief_is_added(self):
         self.changes = [self.relief()]
@@ -322,11 +323,68 @@ class Update(unittest.TestCase):
         self.changes = [self.relief()]
         r, _, _ = self.find(self.new_text(), day="2027-02-01", save=True)
         self.changes = []
-        got = lambda more, year=2028: [x["label"] for x in self.find(later(p10=("(2b)", "99. 50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro;\n(2b)"), p52=("\n(5)", "\n" + more + "\n(5)")), year, f"{year}-01-10")[0]["extra"]]
+        got = lambda more, year=2028: [x["label"] for x in self.find(self.new_text(more), year, f"{year}-01-10")[0]["extra"]]
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2028 anzuwenden."), ["Bicycle (Fahrrad)"])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), [])
+        self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist erstmals für den Veranlagungszeitraum 2026 und letztmalig für den Veranlagungszeitraum 2027 anzuwenden."), [])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 98 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), ["Bicycle (Fahrrad)"])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 in der am 1. Juni 2020 geltenden Fassung ist letztmals für den Veranlagungszeitraum 2020 anzuwenden."), ["Bicycle (Fahrrad)"])
+
+    def test_a_relief_that_ends_before_its_year_begins(self):
+        """2027 was looked up in December 2026, and a law of the last days of 2026 ends the relief."""
+        for more in ("", " in der am 1. Dezember 2026 geltenden Fassung"):
+            shutil.rmtree(store.ROOT / "rules", True)
+            shutil.rmtree(store.ROOT / "law", True)
+            self.changes = [self.relief()]
+            r, _, _ = self.find(self.new_text(), save=True)
+            self.assertEqual(len(r["extra"]), 1)
+            self.changes = []
+            for year, day in ((2027, "2027-01-10"), (2028, "2028-01-10")):
+                r, _, _ = self.find(self.new_text(f"(4a) § 10 Absatz 1 Nummer 99{more} ist letztmals für den Veranlagungszeitraum 2026 anzuwenden."), year, day, save=True)
+                self.assertEqual(r["extra"], [], (more, year))
+
+    def test_a_relief_overlooked_the_first_time(self):
+        for before in (False, True):                                    # was the year before looked up on the same text?
+            shutil.rmtree(store.ROOT / "rules", True)
+            shutil.rmtree(store.ROOT / "law", True)
+            self.changes = []
+            if before:
+                self.find(self.new_text(), 2026, "2026-12-30", save=True)
+            self.find(self.new_text(), 2027, "2027-02-01", save=True)
+            self.changes = [self.relief()]
+            for year, day in ((2027, "2027-02-02"), (2028, "2028-01-10")):
+                self.assertEqual([x["label"] for x in self.find(self.new_text(), year, day)[0]["extra"]], ["Bicycle (Fahrrad)"], (year, before))
+
+    def test_every_year_is_compared_with_the_text_of_the_year_before(self):
+        self.find(self.new_text(), 2027, "2027-02-01", save=True)
+        self.find(self.new_text(), 2028, "2028-02-01", save=True)
+        self.assertEqual((R.raw(2027)["since"], R.raw(2028)["since"]), (R.raw(2026)["law"], R.raw(2027)["law"]))
+
+    def test_the_order_in_which_two_years_are_looked_up(self):
+        """A relief whose own sentence starts it in 2028 is no news for 2027."""
+        said = "Für ein nach dem 31. Dezember 2027 gekauftes Fahrrad ermäßigt sich die Einkommensteuer auf Antrag um 50 Prozent der Aufwendungen, höchstens 600 Euro."
+        real, new, text = self.ask, self.relief(kind="credit") | {"id": "p35a", "law": "§ 35a(6)", "quote": said}, later(p35a=("(3) Für die", f"(6) {said}\n(3) Für die"))
+
+        def ask(rt, model, system, prompt, schema, **k):
+            self.changes = [new] if "Tax year: 2028" in prompt else []
+            return real(rt, model, system, prompt, schema, **k)
+        for order in ((2028, 2027), (2027, 2028), (2026, 2027, 2028)):
+            shutil.rmtree(store.ROOT / "rules", True)
+            shutil.rmtree(store.ROOT / "law", True)
+            with mock.patch.object(runtimes, "ask", ask):
+                for y in order:
+                    self.find(text, y, "2027-12-20", save=True)
+            self.assertEqual([[x["label"] for x in R.raw(y)["extra"]] for y in (2027, 2028)], [[], ["Bicycle (Fahrrad)"]], order)
+
+    def test_the_same_relief_after_undo(self):
+        """Accepted papers point to its id."""
+        self.changes = [self.relief()]
+        first, _, _ = self.find(self.new_text(), day="2027-02-01", save=True)
+        R.undo(2027)
+        self.assertEqual(R.raw(2027)["extra"], [])
+        self.changes = [self.relief() | {"law": "§ 10 Abs. 1 Nr. 99 EStG"}]
+        again, _, _ = self.find(self.new_text(), day="2027-02-01", save=True)
+        self.assertEqual([x["id"] for x in first["extra"]], [x["id"] for x in again["extra"]])
 
     def test_the_last_year_in_a_sentence(self):
         for q, last in {"für die Jahre 2027 und 2028": 2028, "die nach dem 31. Dezember 2026 und vor dem 1. Januar 2029 angeschafft werden": 2028, "vor dem 1. Oktober 2029 gestellten Bauantrags": 2029,

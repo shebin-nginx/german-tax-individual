@@ -1,5 +1,5 @@
 """One folder with papers of many years: sorting, moving, undoing, reading. No AI: its answers are made up here."""
-import os, tempfile, threading, time, unittest, urllib.error, urllib.request
+import datetime as dt, os, tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 from unittest import mock
 from steuermappe import documents, extract, runtimes, server, sorter, store
@@ -19,6 +19,14 @@ class YearAndKind(unittest.TestCase):
 
     def test_dates_decide_when_no_period_is_printed(self):
         self.assertEqual(seen("scan.pdf", "Zahnarzt Rechnung vom 03.11.2025, bezahlt am 20.11.2025")[0::2], ([2025], True))
+
+    def test_short_dates(self):
+        ticket = "E-Ticket\nIssued 05SEP2024\nXY 123 06SEP24 MUC LIS\nXY 124 09SEP24 LIS MUC\nReturn 9 Sep 24\nConditions of 4 March 2023"
+        self.assertEqual(seen("ticket.pdf", ticket), ([2024], "travel", True))
+        self.assertEqual(seen("beleg.pdf", "Apotheke\nBeleg 03.11.25 14:32\nSumme 12,90")[0], [2025])
+        self.assertEqual(seen("lohn.pdf", "Abrechnung 01.01.25 - 31.12.25 Entgeltabrechnung")[::2], ([2025], True))
+        for no in ("XY 123 15AUG 25K baggage", "15 AUG 25 KG", "15 Aug 22:30", "15 Aug 24 hours before", "Version 1.12.10.22", "Tel. 030.12.11.22", "07/09/20y21o,u18r:45"):
+            self.assertEqual(seen("x.pdf", "Flight " + no)[0], [], no)
 
     def test_a_birthday_is_not_a_tax_year(self):
         self.assertEqual(seen("x.pdf", "Patient geb. 01.02.2019\nRechnung vom 03.11.2025")[0], [2025])
@@ -93,6 +101,16 @@ class Moving(Base):
         self.put("Bücher.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
         self.put("2024/1_wages/Lohn.txt", WAGE.format(y=2024) + " Zweitjob")
         self.put("nichts.txt", "Hallo")
+
+    def test_a_file_that_cannot_be_opened_says_why(self):
+        shut = papers.pdf(WAGE.format(y=2023)).replace(b"/Root 1 0 R", b"/Root 1 0 R/Encrypt<</Filter/Standard/V 1/R 2/O<%s>/U<%s>/P -4>>/ID[<00><00>]" % (b"00" * 32, b"00" * 32))
+        self.put("lohn.pdf", shut)
+        for _ in range(2):
+            f = sorter.scan(self.dir)["files"]["lohn.pdf"]
+            self.assertEqual((f["years"], f["sure"], f["why"]), ([], False, "PDF is password-protected. Save a copy without the password."))
+        sorter.assign(x := sorter.scan(self.dir), "lohn.pdf", [2023], "wages", "You chose this", "you")
+        sorter.save(x)
+        self.assertEqual(sorter.scan(self.dir)["files"]["lohn.pdf"]["years"], [2023])                # what a person chose stays
 
     def test_move_and_undo(self):
         self.fill()
@@ -411,6 +429,12 @@ class ManyYears(Base):
         (wrong / "x.txt").write_text("something else")
         with self.assertRaisesRegex(ValueError, "None of your papers"):
             server.a_moved({"old": old, "folder": str(wrong)})
+        x = sorter.load(v["id"])
+        sorter.save({**x, "files": {**x["files"], "c.txt": {"sha": "c"}, "d.txt": {"sha": "d"}}})
+        (wrong / "b.txt").write_text("another paper with a common name")
+        with self.assertRaisesRegex(ValueError, "None of your papers"):
+            server.a_moved({"old": old, "folder": str(wrong)})
+        sorter.save(x)
         w = self.wait(server.a_open({"folder": str(new)}))                          # opened as if it were new, nothing entered
         server.a_case({"id": w["id"], "year": 2025})
         v = self.wait(server.a_moved({"old": old, "folder": str(new)}))
@@ -422,6 +446,172 @@ class ManyYears(Base):
         server.a_profile({"id": c["id"], "rev": c["rev"], "profile": {"status": "single"}})
         with self.assertRaisesRegex(ValueError, "already answers"):                 # now something was entered there
             server.a_moved({"old": str(new), "folder": str(third)})
+
+    # papers whose lines say what the made-up AI reads: category|amount|day|kind
+    def lines(self, name, *rows, note=""):
+        self.put(name, "\n".join([*(f"Rechnung vom {d[8:]}.{d[5:7]}.{d[:4]}" for _, _, d, *_ in rows), *("L|" + "|".join(map(str, (*r, "invoice_or_receipt")[:4])) for r in rows), note]))
+
+    def by_lines(self, later=0):
+        """later: another AI, which names a day some days later (the day a bill is due)."""
+        def read(p, rel, runtime, model):
+            rows = [x.split("|")[1:] for x in p.read_text("utf8").splitlines() if x.startswith("L|")]
+            day = lambda d: (dt.date.fromisoformat(d) + dt.timedelta(days=later if model == "opus" else 0)).isoformat()
+            return {**answer(p, rel, runtime, model), "facts": [{"cat": c, "amount": float(a), "date": day(d), "currency": "EUR", "in_text": True} for c, a, d, _ in rows], "years": sorted({int(d[:4]) for _, _, d, _ in rows}), "kind": rows[0][3]}
+        return mock.patch.object(extract, "document", side_effect=read)
+
+    def again(self, v, *years, model="sonnet"):
+        return self.wait(server.a_read({"id": v["id"], "years": list(years), "runtime": "claude", "model": model}))
+
+    def to(self, v, name, *years):
+        return server.a_assign({"id": v["id"], "files": [name], "years": list(years), "group": "work"})
+
+    def rows(self, v, year):
+        return sorted((f["amount"], f["date"], f["status"], *f["flags"]) for f in self.of(v, year))
+
+    def test_a_failed_reading_in_between_changes_no_decision(self):
+        fails = mock.patch.object(extract, "document", side_effect=RuntimeError("usage limit"))
+        for fail in (False, True):
+            self.lines("a.txt", ("work_equipment", 20, "2025-11-03"), note=f"{fail}")
+            self.lines("b.txt", ("work_travel", 400, "2025-11-03"), note=f"{fail}")
+            with self.by_lines():
+                v = self.open_and_read(2025)
+                self.decide(v, 2025, 0, status="ok")
+                self.decide(v, 2025, 1, amount="40", status="ok")
+                self.lines("a.txt", ("work_equipment", 25, "2025-11-03"), note=f"{fail}")
+                v = self.to(self.wait(server.a_open({"folder": str(self.dir)})), "b.txt", 2024)
+                if fail:
+                    with fails:
+                        self.again(v, 2024, 2025, model="opus")
+                self.again(v, 2024, 2025, model="opus")
+            self.assertEqual(self.rows(v, 2025), [("20.00", "2025-11-03", "new", "changed"), ("25.00", "2025-11-03", "new", "changed")], fail)
+            self.assertEqual(self.rows(v, 2024), [("40.00", "2025-11-03", "new", "changed", "year")], fail)
+            for c in store.cases(str(self.dir)):
+                store.forget("cases", c["id"])
+            store.forget("folders", v["id"])
+
+    def test_a_paper_that_comes_back_a_second_time(self):
+        self.lines("a.txt", ("work_equipment", 11, "2025-01-05"), ("work_equipment", 18, "2024-06-06"))
+        self.lines("b.txt", ("work_equipment", 40, "2025-11-03"))
+        with self.by_lines():
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            self.to(v, "a.txt", 2024)
+            v = self.again(v, 2024, 2025)
+            pick = lambda y, amount: next(f["id"] for f in self.of(v, y) if f["amount"] == amount)
+            say = lambda y, amount, status: server.a_fact({"id": server.a_case({"id": v["id"], "year": y})["case"]["id"], "fact": {"id": pick(y, amount), "status": status}})
+            say(2024, "11.00", "ok")
+            self.to(v, "a.txt", 2025)
+            say(2025, "11.00", "ok")
+            self.to(v, "a.txt", 2024, 2025)
+            self.assertEqual([r[2] for r in self.rows(v, 2024) if r[0] == "11.00"], ["new"])
+            self.assertTrue({"changed", "year", "other_year"} <= {x for r in self.rows(v, 2024) for x in r})                  # accepted in 2025, where it belongs
+            self.assertEqual([r[2:] for r in self.rows(v, 2025) if r[0] == "11.00"], [("ok",)])
+            say(2025, "40.00", "ok")
+            self.to(v, "b.txt", 2024)
+            say(2024, "40.00", "no")
+            self.to(v, "b.txt", 2025)
+            self.assertEqual([r[2:] for r in self.rows(v, 2025) if r[0] == "40.00"], [("new", "changed")])                    # the two decisions disagree
+            self.to(v, "b.txt", 2024, 2025)
+            self.assertEqual([r for r in self.rows(v, 2024) if r[0] == "40.00" and r[2] != "no"], [])                         # a question ends with the paper
+
+    def test_a_decision_stays_on_its_own_payment(self):
+        same = [("support", 300, f"{d}-03", "bank_statement") for d in ("2024-12", "2025-01", "2025-02")]
+        self.lines("bank.txt", *same)
+        with self.by_lines(later=9):
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            self.to(v, "bank.txt", 2025)
+            v = self.again(v, 2024, 2025)
+            c = server.a_case({"id": v["id"], "year": 2025})["case"]
+            server.a_fact({"id": c["id"], "fact": {"id": next(f["id"] for f in c["facts"] if f["date"] == "2024-12-03"), "status": "no"}})
+            self.to(v, "bank.txt", 2024, 2025)
+            self.assertEqual((self.rows(v, 2024), self.rows(v, 2025)), ([("300.00", "2024-12-03", "new")], [("300.00", "2024-12-03", "no", "year"), ("300.00", "2025-01-03", "new"), ("300.00", "2025-02-03", "new")]))
+            c = server.a_case({"id": v["id"], "year": 2025})["case"]
+            server.a_fact({"id": c["id"], "fact": {"id": next(f["id"] for f in c["facts"] if f["date"] == "2025-02-03"), "status": "ok"}})
+            self.again(v, 2025, model="opus")                                                                                 # names the day it is due, 9 days later
+            self.assertEqual([r[1:3] for r in self.rows(v, 2025) if r[2] != "no"], [("2025-01-12", "new"), ("2025-02-03", "ok")])
+
+    def test_the_mark_for_another_year_follows_the_day(self):
+        self.lines("a.txt", ("work_equipment", 40, "2024-11-03"))
+        with self.by_lines():
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            v = self.again(self.to(v, "a.txt", 2025), 2024, 2025)
+            self.assertEqual(self.rows(v, 2025), [("40.00", "2024-11-03", "new", "year")])
+            self.decide(v, 2025, date="2025-11-03")                                                                           # the AI misread it
+            self.assertEqual(self.rows(v, 2025), [("40.00", "2025-11-03", "new")])
+
+    def test_the_year_chosen_for_a_paper_that_was_missing(self):
+        self.lines("a.txt", ("work_equipment", 40, "2025-01-03"))
+        with self.by_lines():
+            v = self.to(self.wait(server.a_open({"folder": str(self.dir)})), "a.txt", 2024)
+            v = self.again(v, 2024, 2025)
+            self.decide(v, 2024, status="ok")
+            (self.dir / "a.txt").rename(self.top / "a.txt")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            (self.top / "a.txt").rename(self.dir / "a.txt")
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+        self.assertEqual((v["files"][0]["years"], self.rows(v, 2024), self.rows(v, 2025)), ([2024], [("40.00", "2025-01-03", "ok", "year")], []))
+
+    def test_a_suggestion_waits_for_a_paper_that_is_missing(self):
+        """Corrected in 2024, put into 2025, saved again, and then away for a while."""
+        self.lines("a.txt", ("work_equipment", 40, "2025-06-02"))
+        with self.by_lines():
+            v = self.to(self.wait(server.a_open({"folder": str(self.dir)})), "a.txt", 2024)
+            v = self.again(v, 2024, 2025)
+            self.decide(v, 2024, amount="30")
+            self.to(v, "a.txt", 2025)
+            self.lines("a.txt", ("work_equipment", 40, "2025-06-02"), note="paid")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            self.again(v, 2025)
+            here = [("30.00", "2025-06-02", "new", "changed")]
+            self.assertEqual(self.rows(v, 2025), here)
+            (self.dir / "a.txt").rename(self.top / "a.txt")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            self.assertEqual(self.rows(v, 2025), [])
+            (self.top / "a.txt").rename(self.dir / "a.txt")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            self.assertEqual(self.rows(v, 2025), here)
+
+    def test_a_paper_saved_again_while_it_is_in_another_year(self):
+        """Left out in 2025, put into 2024, saved again there, and then back."""
+        for years in ([2025], [2024, 2025]):
+            self.lines("a.txt", ("work_equipment", 40, "2025-06-02"), note=f"first {years}")
+            with self.by_lines():
+                v = self.again(self.to(self.wait(server.a_open({"folder": str(self.dir)})), "a.txt", 2025), 2025)
+                self.decide(v, 2025, status="no")
+                self.again(self.to(v, "a.txt", 2024), 2024)
+                self.lines("a.txt", ("work_equipment", 40, "2025-06-02"), note=f"again {years}")
+                self.wait(server.a_open({"folder": str(self.dir)}))
+                self.again(self.to(v, "a.txt", *years), 2024, 2025)
+                self.assertEqual(self.rows(v, 2025), [("40.00", "2025-06-02", "new", "changed")], years)
+                self.assertEqual(self.rows(v, 2024), [], years)
+            for c in store.cases(str(self.dir)):
+                store.forget("cases", c["id"])
+            store.forget("folders", v["id"])
+
+    def test_the_folder_page_and_the_page_of_a_year_agree(self):
+        for y in (2024, 2025):
+            self.lines(f"w{y}.txt", ("wage_gross", 50000, f"{y}-12-31", "annual_wage_statement"), ("wage_tax", 9000, f"{y}-12-31", "annual_wage_statement"))
+        self.lines("bill.txt", ("work_equipment", 3000, "2024-12-18"))
+        with self.by_lines():
+            v = self.open_and_read(2024)
+            self.lines("bank.txt", ("work_equipment", 3000, "2025-01-08", "bank_statement"))
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            v = self.again(v, 2025)
+            page = lambda: {y["year"]: y["refund"] for y in server.folder_view(v["id"])["years"]}
+            first = page()
+            self.assertEqual(first, {y: server.a_case({"id": v["id"], "year": y})["draft"]["refund"] for y in (2024, 2025)})
+            self.decide(v, 2025, 0, status="no")                                    # not the bank line: then the bill of December counts
+            self.assertNotEqual(page(), first)
+            self.assertEqual(page(), {y: server.a_case({"id": v["id"], "year": y})["draft"]["refund"] for y in (2024, 2025)})
+
+    def test_a_new_paper_under_an_old_name_belongs_to_another_year(self):
+        self.lines("a.txt", ("work_equipment", 20, "2024-11-03"))
+        with self.by_lines():
+            v = self.open_and_read(2024, 2025)
+            self.decide(v, 2024, status="ok")
+            self.lines("a.txt", ("work_equipment", 30, "2025-11-03"))
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            v = self.again(v, 2024, 2025)
+        self.assertEqual(([r[2:] for r in self.rows(v, 2024)], [r[:2] for r in self.rows(v, 2025)]), ([("new", "changed")], [("30.00", "2025-11-03")]))
 
     def test_an_older_window_never_overwrites_newer_answers(self):
         v = self.wait(server.a_open({"folder": str(self.dir)}))

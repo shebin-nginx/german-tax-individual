@@ -12,6 +12,12 @@ class Reading(unittest.TestCase):
             self.assertIn(c, a)
         self.assertNotIn(99999, a)
 
+    def test_euros_and_cents_without_a_gap(self):
+        a = D.amounts("3. Bruttoarbeitslohn 41.23456\n5. Einbehaltener Solidaritätszuschlag 7654\n17. Fahrten 12300 18. Pauschal")
+        for c in (4123456, 7654, 12300):
+            self.assertIn(c, a)
+        self.assertNotIn(7654, D.amounts("Rechnung 7654 Betrag 12,00"))
+
     def test_nothing_is_skipped_silently_and_links_are_not_followed(self):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
@@ -49,6 +55,8 @@ class Reading(unittest.TestCase):
                 p = Path(t) / f"{turn}.pdf"
                 p.write_bytes(papers.pages(lines, turn=turn))
                 self.assertEqual([" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()], lines, turn)
+                p.write_bytes(papers.pages(lines, turn=turn).replace(b"/Rotate %d" % turn, b"/Rotate %d" % ((turn + 90) % 360)))       # shown on its side: the letters decide
+                self.assertEqual([" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()], lines, turn)
 
     def test_what_was_typed_into_a_form_is_read(self):
         with tempfile.TemporaryDirectory() as t:
@@ -85,6 +93,34 @@ class Reading(unittest.TestCase):
             self.assertIn("Not read: the attachment Rechnung Müller.pdf. Save it as a file in the folder", got["note"])
             p.write_bytes(b"no mail at all\xff")
             self.assertIn("no mail at all", D.text_of(p))
+
+    def test_the_part_of_a_mail_with_the_invoice(self):
+        from email.mime.application import MIMEApplication as File
+        from email.mime.multipart import MIMEMultipart as Parts
+        from email.mime.text import MIMEText as Text
+        shown, bill, full = "<p>Betrag: 49,90 EUR</p>", lambda: File(papers.pdf("Rechnung"), "pdf", name="bill.pdf"), Text("Betrag: 49,90 EUR")
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.eml"
+
+            def read(m):
+                p.write_bytes(m.as_bytes())
+                r = D.read(p, t)
+                return "49,90" in r["typed"], "bill.pdf" in r["note"]
+            self.assertEqual(read(Parts("alternative", None, [Text("  \n"), Text(shown, "html")])), (True, False))
+            self.assertEqual(read(Parts("alternative", None, [Text("Ihr Programm zeigt kein HTML."), Text(shown, "html")])), (True, False))
+            self.assertEqual(read(Parts("alternative", None, [full, Text("<img src=x>© 2025", "html")])), (True, False))
+            self.assertEqual(read(Parts("mixed", None, [full, Text("<p>Unsere Anschrift: Musterstr. 12345678</p>", "html")])), (True, False))
+            self.assertEqual(read(Parts("mixed", None, [Text("<p>Hallo</p>", "html"), bill(), Text(shown, "html")])), (True, True))
+            self.assertEqual(read(Parts("alternative", None, [Text("Siehe Anhang"), Parts("mixed", None, [Text(shown, "html"), bill()])])), (True, True))         # like Apple Mail
+            self.assertEqual(read(bill()), (False, True))
+            m = email.message.EmailMessage()
+            m["Subject"], m["Date"] = "Ihre Rechnung", "Mon, 03 Nov 2025 10:00:00 +0100"
+            m.set_content("Betrag: 49,90 EUR")
+            forward = email.message.EmailMessage()
+            forward.set_content("Siehe unten")
+            forward.add_attachment(m)
+            self.assertEqual(read(forward), (True, False))
+            self.assertIn("03 Nov 2025", D.text_of(p))
 
     def test_pictures_with_more_shades_or_without_a_background(self):
         from PIL import Image

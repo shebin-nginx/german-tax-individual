@@ -128,6 +128,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.support(2025, [{"relation": "parent"}, {"relation": "parent", "with": "s0"}], {"2025-01-10": 3000})[0], [1500, 1500])      # two people are at least two heads
         self.assertEqual(self.support(2025, [{"relation": "parent"}, {"relation": "parent"}], {"2025-01-10": 3000})[0], [3000, 0])                      # two households
 
+    def test_support_that_does_not_count(self):
+        for country, counts in (("DE", 5000), ("IN", 3024), ("", 3024), ("?", 3024)):                                                             # Germany has no group, a country not chosen yet has one
+            self.assertEqual(self.support(2025, [{"relation": "parent", "country": country, "factor": "0.25"}], {"2025-01-10": 5000})[0], [counts], country)
+        got, warn = self.support(2025, [{"relation": "spouse", "country": "PL", "factor": "0.5"}], {"2025-01-10": 5000}, status="married")        # § 26b
+        self.assertEqual(got, [0])
+        self.assertIn("cannot deduct money for each other", warn)
+        self.assertEqual(self.support(2025, [{"relation": "parent"}, {"relation": "spouse", "with": "s0"}], {"2025-01-10": 5000}, status="married")[0], [2500, 0])
+
     def test_children_outside_the_eu(self):
         """No child benefit (§ 63(1)), so the allowance lowers the income tax; full amount if the other parent lives there too (§ 32(6))."""
         kid = {"id": "k", "birth": "2015-01-01", "country": "IN", "factor": "0.25"}
@@ -296,6 +304,8 @@ class Rules(unittest.TestCase):
         fx = [f("wage_gross", 60000), f("wage_gross", 10000, "B")]
         self.assertEqual(rec(E.assess(2025, q, fx), "single_parent"), -3195)                                  # 9/12 of 4,260
         self.assertIsNone(rec(E.assess(2025, q | {"died_month": ""}, fx), "single_parent"))
+        both = lambda born, died: rec(E.assess(2025, q | {"died_month": died, "children": [{"birth": born, "share": "1"}]}, fx), "single_parent")
+        self.assertEqual((both("2007-03-10", "9"), both("2007-03-10", "2"), both("2025-10-05", "5"), both("2025-03-05", "11")), (None, -710, -1065, -710))      # months in which both are true
 
     def test_benefits_count_less_the_unused_lump_sum(self):
         """§ 32b(2) no. 1"""

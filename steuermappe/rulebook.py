@@ -295,7 +295,11 @@ def undo(year):
         if not p.exists():
             raise ValueError("These rules came with the app; there is nothing to undo")
         old = sorted((user_dir() / "old").glob(f"{int(year)}.*.json")) if (user_dir() / "old").is_dir() else []
+        store.replace(p, user_dir() / f"{int(year)}.json.off")
         if old:
             store.replace(old[-1], p)
-        else:
-            store.replace(p, user_dir() / f"{int(year)}.json.off")
+
+
+def undone(year):
+    """The reliefs of the rules that were undone last: accepted papers still point to them."""
+    return (store._read(user_dir() / f"{int(year)}.json.off") or {}).get("extra") or []

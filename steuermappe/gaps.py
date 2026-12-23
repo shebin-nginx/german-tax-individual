@@ -245,7 +245,7 @@ def savings(year, pr, facts, res):
     if have("cap_stock_loss") and not have("cap_stock_gain"):
         I("Share losses at one bank can offset gains at another", "Ask the bank for a loss certificate (Verlustbescheinigung) by 15 December of the year; otherwise the loss stays in that bank's pot.", "§ 20(6), § 43a(3)")
     mate = next((str(x.get("id") or n) for n, x in enumerate(pr.get("support") or []) if x.get("relation") == "spouse"), None)
-    if year < 2025 and mate is not None:                 # since 2025 only bank transfers count, § 33a(1) sentence 12
+    if year < 2025 and mate is not None and not E.married(pr):                 # since 2025 only bank transfers count, § 33a(1) sentence 12
         total = lambda *cats: sum((D(f["amount"]) for f in facts if f["cat"] in cats and f["person"] != "B"), D(0))
         net = (total("wage_gross", "health_er", "care_er") - total("wage_tax", "wage_soli", "wage_church", "pension_ee", "health_ee", "care_ee", "unemp_ee")) / 12
         room = min(net, 4 * net - total("support"))

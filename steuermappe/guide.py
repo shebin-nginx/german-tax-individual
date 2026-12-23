@@ -78,8 +78,13 @@ def rows(year, pr, facts, res):
     refs = {str(h.get("id") or n): h.get("label") or f"Property {n + 1}" for n, h in enumerate(pr.get("homes") or [])}
     refs |= {str(r.get("id") or n): r.get("name") or f"Relative {n + 1}" for n, r in enumerate(pr.get("support") or [])}
     for (form, person, cat, ref), fs in sorted(group.items(), key=lambda x: (x[0][0], str(x[0][1]), x[0][2])):
+        cut = res["counts"].get(f"{cat} {ref or person}")
+        if cut and not E.d(cut):
+            continue                                            # the calculation leaves it out and says why
         part = [f"{year} is one part of {f['amount']} EUR ({f.get('vendor') or 'equipment'}, bought {f.get('date') or year}, {f['years']} years of use)" for f in fs if E.counted(f, year) != E.d(f["amount"])]
-        R(form, pn(person), C[cat][0] + (f" ({refs[ref]})" if ref in refs else ""), E.cents(sum((E.counted(f, year) for f in fs), D(0))) if part else sum((E.d(f["amount"]) for f in fs), D(0)),
+        if cut:
+            part = [f"only what was paid until the {p['childcare_age']}th birthday counts, enter that period"]
+        R(form, pn(person), C[cat][0] + (f" ({refs[ref]})" if ref in refs else ""), cut or E.cents(sum((E.counted(f, year) for f in fs), D(0))) if part else sum((E.d(f["amount"]) for f in fs), D(0)),
           "; ".join(sorted({f"{f['doc']} p.{f['page']}" if f.get("doc") else "entered by hand" for f in fs})),
           ". ".join([C[cat][3] + (" EStG" if C[cat][3].startswith("§") and " " not in C[cat][3][-5:] else ""), *part]))
     for n, x in enumerate(res["properties"]):

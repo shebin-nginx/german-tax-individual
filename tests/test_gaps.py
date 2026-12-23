@@ -75,6 +75,8 @@ class Gaps(unittest.TestCase):
         self.assertGreater(float(tip(2024, 1000)["eur"]), 900)
         self.assertIsNone(tip(2024, 12000))                    # four net monthly wages are used up
         self.assertIsNone(tip(2025, 1000))                     # only bank transfers count since 2025
+        pr["status"] = "married"
+        self.assertIsNone(tip(2024, 1000))
 
     def test_equipment_of_an_earlier_year(self):
         old = [fx("work_equipment", id="9", vendor="Laptop", years="3", amount="1800.00", date="2023-10-01")]
@@ -109,6 +111,14 @@ class Gaps(unittest.TestCase):
         got = [self.sheet(y, {}, [desk])[0]["Work equipment"] for y in (2025, 2026, 2027)]
         self.assertEqual([v for v, _ in got], ["600.00", "1200.00", "1200.00"])
         self.assertIn("one part of 3600 EUR (Desk, bought 2025-07-02, 3 years of use)", got[0][1])
+
+    def test_sheet_shows_only_what_counts(self):
+        pr = {"status": "single", "children": [{"id": "k", "name": "Kim", "birth": "2011-05-01", "share": "1"}, {"id": "o", "name": "Olli", "birth": "2009-05-01", "share": "1"}],
+              "support": [{"id": "t", "name": "Tom", "relation": "other"}, {"id": "m", "name": "Mum", "relation": "parent"}, {"id": "b", "name": "Ben", "relation": "other", "with": "m"}]}
+        rows, _ = self.sheet(2025, pr, [fx("wage_gross", amount="60000"), *(fx("childcare", person=f"child:{k}", amount="1200", date="2025-12-31", kind="annual_certificate") for k in "ko"),
+                                        *(fx("support", ref=k, amount="5000", date="2025-01-05") for k in "tmb")])
+        self.assertEqual({k: v for k, (v, _) in rows.items() if k.startswith(("Childcare", "Support"))}, {"Childcare": "400.00", "Support sent to relatives (Mum)": "5000", "Support sent to relatives (Ben)": "5000"})
+        self.assertIn("until the 14th birthday", rows["Childcare"][1])
 
     def test_sheet_names_the_result_of_two_separate_returns(self):
         facts = [fx("wage_gross", amount="50000"), fx("wage_tax", amount="7700"), fx("severance_in", person="B", amount="70000"), fx("wage_gross", person="B", amount="70000"), fx("wage_tax", person="B", amount="9000")]

@@ -46,6 +46,40 @@ class CountedOnce(unittest.TestCase):
         S.mark_duplicates(x)
         self.assertEqual(len(S.usable(x, False)), 6)
 
+    def test_one_flight_in_two_papers(self):
+        x = [f("flight_unclear", 512.40, "ticket.pdf", "2025-07-06"), f("flight_unclear", 512.40, "mail.pdf", "2025-07-06"), f("transfer_unclear", 512.40, "bank.csv", "2025-07-09", "bank_statement")]
+        S.mark_duplicates(x)
+        self.assertEqual([len(i["flags"]) for i in x], [1, 0, 1])                    # one of the three stays to be answered
+        x[1].update(cat="double_travel", status="ok")
+        S.mark_duplicates(x)
+        self.assertEqual([i["flags"] for i in x], [["duplicate"], [], ["duplicate"]])
+
+    def test_money_sent_on_two_days_was_sent_twice(self):
+        x = [f("support", 700, "sent1.pdf", "2024-09-02", "other"), f("support", 700, "sent2.pdf", "2024-09-08", "other"),
+             f("transfer_unclear", 700, "bank.csv", "2024-09-03", "bank_statement"), f("transfer_unclear", 700, "bank.csv", "2024-09-09", "bank_statement")]
+        S.mark_duplicates(x)
+        self.assertEqual([i["flags"] for i in x], [[], [], ["duplicate"], ["duplicate"]])
+        self.assertEqual(sum(D(i["amount"]) for i in S.usable(x, False)), 1400)
+
+    def test_a_bill_of_december_paid_in_january(self):
+        bill, scan = (f("work_equipment", 60, d, "2024-12-18") for d in ("bill.pdf", "scan.pdf"))
+        month, year = (f("work_equipment", 60, d, "2025-01-08", "bank_statement") for d in ("januar.pdf", "2025.csv"))
+        for old, new in (([bill], [year]), ([bill, scan], [year]), ([bill], [month, year]), ([bill, scan], [month, year])):          # copies change nothing
+            S.mark_duplicates(old, [new])
+            S.mark_duplicates(new, [old])
+            self.assertEqual([len(S.usable(x, False)) for x in (old, new)], [0, 1])
+        order = [f("support", 30, f"{y}.csv", d, "bank_statement") for y, d in ((2024, "2024-12-28"), (2025, "2025-01-02"))]                     # two payments of a standing order
+        S.mark_duplicates(order[:1], [order[1:]])
+        self.assertEqual(order[0]["flags"], [])
+        line = f("work_equipment", 60, "two_years.csv", "2024-12-18", "bank_statement")                                             # accepted in both years by hand
+        S.mark_duplicates([line], [[{**line, "status": "ok"}]])
+        self.assertEqual(line["flags"], ["other_year"])
+
+    def test_something_unclear_never_pushes_out_what_is_clear(self):
+        x = [f("transfer_unclear", 100, "a.pdf", "2025-05-02", "other"), f("donation", 100, "b.pdf", "2025-05-05"), f("medical", 100, "c.pdf", "2025-05-05")]
+        S.mark_duplicates(x)
+        self.assertEqual([i["flags"] for i in x], [["duplicate"], [], []])
+
 
 class Decisions(unittest.TestCase):
     def test_reading_again_keeps_decisions(self):

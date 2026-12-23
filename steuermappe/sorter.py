@@ -13,7 +13,7 @@ GROUPS = {  # id: (label, folder name, words that point to it)
     "wages": ("Wages", "1_wages", r"lohnsteuerbescheinigung|lstb|entgeltabrechnung|gehaltsabrechnung|lohnabrechnung|verdienstabrechnung|payslip|salary slip|wage.?(certificate|statement)|arbeitslosengeld|elterngeld|krankengeld|kurzarbeit|abfindung|rentenbezugsmitteilung|leistungsnachweis"),
     "insurance": ("Insurance and pension", "2_insurance-and-pension", r"beitragsbescheinigung|beitragsrechnung|versicherungs(schein|nummer|beitrag)|haftpflicht|krankenkasse|krankenversicherung|rentenversicherung|riester|rürup|basisrente|altersvorsorge|unfallversicherung|berufsunfähigkeit|insurance (policy|premium|certificate)"),
     "family": ("Children and family", "3_children-and-family", r"kindergeld|familienkasse|\bkita\b|kindergarten|kindertages|\bhort\b|schulgeld|betreuungskosten|birth certificate|geburtsurkunde|marriage certificate|heiratsurkunde|eheurkunde|unterhaltserklärung|maint[ae]?n[ae]?nce|unterhalt\b|household certificate"),
-    "travel": ("Travel", "4_travel", r"boarding pass|bordkarte|e-?ticket|flight|flug\b|flugbuchung|airlines?\b|emirates|lufthansa|itinerary|\bpnr\b|deutsche bahn|fahrkarte|bvg|jobticket|deutschlandticket|monatskarte|hotel|booking\.com|umzug|spedition"),
+    "travel": ("Travel", "4_travel", r"boarding pass|bordkarte|e-?ticket|flight|flug\b|flugbuchung|airlines?\b|emirates|lufthansa|itinerary|\bpnr\b|deutsche bahn|fahrkarte|sitzplatz|reiseverbindung|bvg|jobticket|deutschlandticket|monatskarte|hotel|booking\.com|umzug|spedition"),
     "transfers": ("Money transfers", "5_money-transfers", r"transfer confirmation|\bwise\b|transferwise|western union|remitly|moneygram|überweisung(?:en\b|sbeleg|sbestätigung)|swift|remittance|converted and sent|kontoauszug|umsatzübersicht|account statement|bank statement|transfer"),
     "home": ("Home and property", "6_home", r"nebenkosten|betriebskosten|hausgeld|handwerker|schornsteinfeger|mietvertrag|miete\b|grundsteuer|eigentümer|darlehen|schuldzinsen|gebäudeversicherung|heizung|sanitär|elektriker|maler\b|kaufvertrag|notar|hausverwaltung|schuttverpackung|gartenpflege|haushaltshilfe|minijob-zentrale"),
     "invest": ("Investments", "7_investments", r"jahressteuerbescheinigung|steuerbescheinigung|kapitalertr|dividende|wertpapier|depot|broker|freistellungsauftrag|erträgnisaufstellung|activity statement|realized|trade confirmation|krypto|bitcoin|coinbase"),
@@ -32,6 +32,8 @@ PERIOD = [re.compile(p, re.I) for p in (
     r"(?:tag|datum) der (?:geld)?(?:zuwendung|spende)\b[\s\S]{0,120}?\d{1,2}\.\s?\d{1,2}\.\s?" + YEAR)]
 MONTHS = "jan feb mar mär mrz apr may mai jun jul aug sep oct okt nov dec dez".split()
 DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./]\s?\d{1,2}[./]\s?" + YEAR + r"|" + YEAR + r"-\d\d-\d\d|(?:\d{1,2}\.?\s+)?(?:" + "|".join(MONTHS) + r")[a-zä]{0,7}\.?,?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?" + YEAR + r")(?!\d)", re.I)
+SHORT = [(re.compile(r"(?<!\d)(\d{1,2})([ /-]?)(" + "|".join(MONTHS) + r")\2'?(?:20)?(\d\d)(?![\w:])(?! ?(?:kg|h\b|hours|min|std|stunden|uhr))", re.I), r"\1 \3 20\4"),      # 15AUG24 on a ticket
+         (re.compile(r"(?<![\d./])(0?[1-9]|[12]\d|3[01])([./])(0?[1-9]|1[0-2])\2(\d\d)(?![\w./])"), r"\1.\3.20\4")]                                                      # 03.11.25 on a receipt
 PRINTED = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{2,4},\s+\d{1,2}:\d\d")          # header a browser prints: the day it was printed
 BORN = re.compile(r"(?:geb(?:oren|urtsdatum|\.)?|date of birth|born|dob)\W{0,12}(?:am\s+)?[\d./ -]{6,12}", re.I)
 _DAY, _YEARS = r"\d{1,2}\.\s?(?:\d{1,2}\.|[a-zä]+)\s?20\d\d", r"20\d\d(?:\s*(?:bis|und|-|–|,)\s*20\d\d)*"
@@ -43,6 +45,8 @@ def evidence(text, ext=""):
     """What the text itself says. Holds no personal data, so it can be kept."""
     text = re.sub(r"\S{120,}", " ", text)                 # code or pictures inside a mail: nothing to read, and slow to search
     t = re.sub(r"[ \t\u00a0]+", " ", CHARITY.sub(" ", BORN.sub(" ", PRINTED.sub(" ", text))))
+    for rx, full in SHORT:
+        t = rx.sub(full, t)
     top = dt.date.today().year + 1
     ok = lambda y: 2000 <= int(y) <= top
     period = Counter(y for rx in PERIOD for m in rx.finditer(t) for y in {g for g in m.groups() if g and ok(g)})
@@ -57,7 +61,7 @@ def evidence(text, ext=""):
 
 def look(path, h):
     """Evidence of one file, kept by content (h) so that a second look is free."""
-    e = store.cached(f"look6-{h}")
+    e = store.cached(f"look7-{h}")
     if e is None:
         ext, scan = Path(path).suffix.lower(), False
         text = documents.text_of(path)
@@ -65,7 +69,7 @@ def look(path, h):
             with tempfile.TemporaryDirectory(prefix="steuermappe-") as w:
                 text, scan = documents.read(path, w)["text"], True
         e = {**evidence(text, ext), "scan": scan}
-        store.cache(f"look6-{h}", e)
+        store.cache(f"look7-{h}", e)
     return e
 
 
@@ -155,10 +159,10 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
     folder = str(Path(folder).resolve())
     files, skipped = documents.listing(folder)
     old = load(fid(folder)) or {"id": fid(folder), "folder": folder, "files": {}, "moves": []}
-    known = {}
+    known = dict(old.get("chosen") or {})            # also of papers that are missing for a while
     for x in sorted(old["files"].values(), key=lambda x: not x.get("copy_of")):      # the paper itself last: its choice is newer than that of its copies
         if x.get("by") in ("you", "ai") and x["sha"]:
-            known[x["sha"]] = x
+            known[x["sha"]] = {k: x[k] for k in ("years", "group", "why", "sure", "by") if k in x}
     done, out = [0], {}
 
     def one(rel):
@@ -172,11 +176,11 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
             e, bad = evidence(""), str(err)[:200] or type(err).__name__
         x = {**decide(rel, e), "by": "look", "sha": h, "scan": not bad and bool(e.get("scan") or not e["text"])}
         if bad:
-            x["sure"] = False
-            if was and h in ("", was["sha"]):
+            x.update(sure=False, why=bad)
+            if was and h in ("", was["sha"]) and not (was.get("bad") and was["by"] == "look"):
                 x = was
         if h in known:
-            x.update({k: known[h][k] for k in ("years", "group", "why", "sure", "by") if k in known[h]})
+            x.update(known[h])
         out[rel] = {**{k: v for k, v in x.items() if k != "copy_of"}, "bad": bad}
         done[0] += 1
         tick(done[0], len(files))
@@ -188,11 +192,13 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
     for rel, x in old["files"].items():
         if rel not in out and (rel in left or rel.startswith(closed)):
             out[rel] = {k: v for k, v in x.items() if k != "copy_of"}
-    here = {x["sha"] for x in out.values()}
+    here, newer = {x["sha"] for x in out.values()}, {}
     for rel, x in out.items():                       # the same file with new content: the choice goes along, but is asked again
         was = old["files"].get(rel) or {}
-        if x["by"] == "look" and x["sha"] and was.get("by") in ("you", "ai") and was["sha"] and was["sha"] not in here:
-            x.update({k: was[k] for k in ("years", "group", "by")}, sure=False, why=CHANGED)
+        if x["sha"] and was.get("sha") and was["sha"] not in here:
+            newer[was["sha"]] = x["sha"]
+            if x["by"] == "look" and was["by"] in ("you", "ai"):
+                x.update({k: was[k] for k in ("years", "group", "by")}, sure=False, why=CHANGED)
     seen = {}
     tidy_first = lambda r: (not place_ok(r, out[r]), not any(years_in(d) == set(out[r]["years"]) for d in Path(r).parts[:-1]), len(r), r)
     for rel in sorted(out, key=tidy_first):          # keep the copy that already lies in the right place
@@ -203,9 +209,9 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
             seen[h] = rel
     with store.LOCK:
         now = load(old["id"]) or old
-        now.update(files={r: out[r] for r in sorted(out)}, skipped=skipped, looked=dt.datetime.now().isoformat(timespec="seconds"))
+        now.update(chosen=known, files={r: out[r] for r in sorted(out)}, skipped=skipped, looked=dt.datetime.now().isoformat(timespec="seconds"))
         save(now)
-    return now
+    return {**now, "newer": newer}
 
 
 def assign(x, rel, years, group, why, by):

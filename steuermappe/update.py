@@ -322,7 +322,7 @@ def over(q, year):
     """Does the sentence name an earlier year as its last one, like "für 2027 und 2028" or "vor dem 1. Januar 2029"? Not "nach dem 31. Dezember 2026"."""
     q = re.sub(r"(?i)\b(?:vom|am) \d+\. ?\w+ 20\d\d|\b20\d\d(?= ?(?:Euro|EUR|€))", " ", q)           # the date of a law, an amount
     ends = [int(y) - (k.lower() == "vor" and (not re.search(r"\d", between) or "1. januar" in between.lower()))
-            for k, between, y in re.findall(r"(?i)\b(vor|bis|letztmals)\b((?:\s+(?!(?:nach|ab|seit)\b)[^\s,;]+){0,6}?)\s+(20\d\d)\b", q)]
+            for k, between, y in re.findall(r"(?i)\b(vor|bis|letztmals|letztmalig)\b((?:\s+(?!(?:nach|ab|seit)\b)[^\s,;]+){0,6}?)\s+(20\d\d)\b", q)]
     starts = [int(y) for y in re.findall(r"(?i)\b(?:ab|seit|nach|erstmals)\b[^;]{0,40}?\b(20\d\d)\b", q)]
     last = max(ends or [int(y) for y in re.findall(r"\b20\d\d\b", q)], default=9999)
     return last < year and not any(y > last or not ends for y in starts)
@@ -337,7 +337,7 @@ def place(law):
 def ended(z, book, year):
     """Is a relief no longer used in this year? Its own sentence can say so, or the one about it in § 52."""
     par, sub, no = place(z.get("law"))
-    said = [s for s in re.split(r"(?<=[^\W\d][.;])(?<!BGBl\.)\s+(?=[A-ZÄÖÜ§(])", applies(book, par)) if "letztmals" in s
+    said = [s for s in re.split(r"(?<=[^\W\d][.;])(?<!BGBl\.)\s+(?=[A-ZÄÖÜ§(])", applies(book, par)) if re.search("letztmal(s|ig)", s)
             for p in [place(s)] if p[0] == par and p[1] in ("", sub) and p[2] in ("", no)] if par else []
     return over(z.get("q") or "", year) or len(said) == 1 and over(said[0], year)
 
@@ -413,7 +413,9 @@ def find(year, rt, model, say=lambda t: None, stop=lambda: False, scratch=False,
             values[k] = {**before[k], "s": "unproven", "n": f"Taken from {y0}: {bad[k]}"}
     if set(S) - set(values):
         raise ValueError(f"The rules for {year} could not be proven. Nothing was changed. " + "; ".join(f"{NAME[k]}: {v}" for k, v in list(bad.items())[:4]))
-    base = old or last or (mine if past else L.before(year)[1])
+    # the text that this year was compared with the first time: what the AI overlooked, or left out because it starts later, is shown again
+    since = start.get("since") or start.get("law") or ""
+    base = old or L.text(since) or last or (mine if past else L.before(year)[1])
     now_, was = L.squash(L.everything(now)), L.squash(L.everything(last)) if last else ""
     there = lambda x, t: not x.get("q") or L.squash(x["q"]) in t
     # what was listed before stays, unless its sentence has left the law since; one from a gazette may be in neither text
@@ -421,10 +423,10 @@ def find(year, rt, model, say=lambda t: None, stop=lambda: False, scratch=False,
     changes, open_, new = kept("changes") if known else [], kept("not_covered"), ([], [], [])
     if base:
         say("Looking for new rules")
-        new = new_law(rt, model, year, base, now, say, [f"{x['title']} ({x.get('law', '')}): {x.get('what', '')}" for x in joined(changes, open_)])
-    # it counted in y0. So a sentence by which it ended before that is about something else
-    alive = lambda z: past or there(z, now_) and (ended(z, now, y0) or not ended(z, now, year))
-    extra, gone_ = reliefs(new[1], start.get("extra") or [], alive, [z for y in rulebook.years() if y != year for z in rulebook.raw(y).get("extra") or []])
+        new = new_law(rt, model, year, base, now, say, [f"{x['title']} ({x.get('law', '')}): {x.get('what', '')}" for x in joined(kept("changes"), open_)])
+    # it counted in y0. So a sentence by which it ended before that is about something else, if it is not a new one
+    alive = lambda z: past or there(z, now_) and (ended(z, last or now, y0) or ended(z, now, y0 - 1) or not ended(z, now, year))
+    extra, gone_ = reliefs(new[1], start.get("extra") or [], alive, [z for y in rulebook.years() if y != year for z in rulebook.raw(y).get("extra") or []] + rulebook.undone(year))
     changes = joined(changes, new[0])
     open_ = joined(open_, new[2] + [{"title": f"{z['label']}: ended or reworded", "what": "The sentence it came from is no longer in the law, or no longer names this year.", "law": z.get("law", ""), "q": "", "u": z["u"],
                                     "why": "The app does not count it any more"} for z in gone_ if z.get("on", True)])
@@ -443,7 +445,7 @@ def find(year, rt, model, say=lambda t: None, stop=lambda: False, scratch=False,
     # an amount whose sentence has left today's text was last seen in the kept one: a later change of that year could be missing
     gone = lambda k, e: e["s"] in ("read", "unchanged") and e.get("q") and not L.has_quote(e["q"], now["laws"][PROVISIONS[S[k][0]][0]]["pars"].get(PROVISIONS[S[k][0]][1], ""))
     seen = mine["read"] if mine and any(gone(k, e) for k, e in values.items()) else now["read"]
-    r = {"year": year, "checked": today.isoformat(), "by": f"{rt} {model}", "text": now["laws"]["EStG"]["state"], "law": start.get("law") or "", "text_read": seen, "values": {k: values[k] for k in S},
+    r = {"year": year, "checked": today.isoformat(), "by": f"{rt} {model}", "text": now["laws"]["EStG"]["state"], "law": start.get("law") or "", "since": since if y0 == year else start.get("law") or "", "text_read": seen, "values": {k: values[k] for k in S},
          "dates": known.get("dates") or rulebook.normal_dates(year), "extra": extra, "changes": changes, "not_covered": open_, "pending": pending}
     rulebook.check(r)
     return r, bad, None if past else now

@@ -173,6 +173,7 @@ class Calc:
         self.y, self.p, self.pr, self.who, self.split, self.personal = year, R.get(year), profile, who, split, personal
         self.couple = married(profile)
         self.facts, self.lines, self.warn = facts, [], []
+        self.counts = {}                                  # what is left of money that does not count in full, for the entry sheet
         self.n = len(who)                                 # maximums count per person
         self.sev = self.surplus = Z
         self.wk, self.active_wage, self.costs = {}, {}, {}
@@ -410,9 +411,9 @@ class Calc:
             cc = self.s("childcare", ref)
             if cc and c["age"] is not None and c["age"] > p["childcare_age"] and not i(c.get("gdb")):
                 self.warn.append(f"Childcare for {c.get('name') or 'a child'} is not counted: the limit is the {p['childcare_age']}th birthday.")
-                cc = Z
+                self.counts[f"childcare {ref}"] = cc = Z
             elif cc and c["age"] == p["childcare_age"] and not i(c.get("gdb")):
-                cc = self.care_before_birthday(c)
+                self.counts[f"childcare {ref}"] = cc = self.care_before_birthday(c)
             care += min(cc * p["childcare_pct"], p["childcare_cap"] * c["factor"]) * half
             school += min(self.s("school_fee", ref) * p["school_pct"], p["school_cap"]) * half
         party = max(Z, self.s("donation_party") - self.party_base())
@@ -472,16 +473,21 @@ class Calc:
             out += -self.line("medical", "Medical and similar costs above your own share", -(med - own), "§ 33", f"own share {cents(own)}" + (f", with {cents(travel)} for trips because of a disability" if travel else ""))
         sup = self.pr.get("support") or []
         homes = households(sup)
+        never = lambda r: r.get("relation") == "other" or r.get("relation") == "spouse" and self.couple
         for n, r in enumerate(sup):
             home, nm = homes[str(r.get("id") or n)], r.get("name") or "relative"
             fx = [f for f in self.facts if f["cat"] == "support" and homes.get(str(f.get("ref") or "")) == home]
             paid = sum((d(f["amount"]) for f in fx), Z)
             if not paid:
                 continue
-            if r.get("relation") == "other":
-                self.warn.append(f"Support for {nm} is not counted: only people you must support by law count, such as a spouse, parents or adult children (§ 33a(1)).")
+            spouse = r.get("relation") == "spouse"
+            fac = D(1) if str(r.get("country") or "").strip().upper() == "DE" else d(r.get("factor") or 1)        # the page hides the group of Germany. No country yet: the group counts
+            if never(r):
+                if all(never(x) for m, x in enumerate(sup) if homes[str(x.get("id") or m)] == home):
+                    self.counts[f"support {r.get('id') or n}"] = Z
+                self.warn.append(f"Support for {nm} is not counted: " + ("a couple that can file together cannot deduct money for each other (§ 26b)." if spouse else
+                                 "only people you must support by law count, such as a spouse, parents or adult children (§ 33a(1))."))
                 continue
-            fac, spouse = d(r.get("factor") or 1), r.get("relation") == "spouse"
             first = min((int(f["date"][5:7]) for f in fx if (f.get("date") or "")[:4] == str(self.y)), default=1)
             months = max(0, min(12, i(r.get("months") or 12)))
             if months > 13 - first and not spouse:              # money for a spouse always counts for the whole year (Finance Ministry, 15 Oct 2025, no. 28)
@@ -571,9 +577,11 @@ class Calc:
             hardship = extra if extra <= p["side_limit"] else p["side_ease_top"] - extra
         died = max(0, min(12, i(self.pr.get("died_month")))) if self.couple and "A" in self.who else 0      # § 24b(3): from the month in which the spouse died
         if self.pr.get("single_parent") and (died or not self.couple):
-            k = [c for c in self.kids if c["m"]]
+            # the months in which the child counts and the parent is alone: those of a newborn are the last ones of the year, others the first ones
+            alone = lambda c: c["m"] if not died else min(c["m"], 13 - died) if c["age"] == 0 else max(0, c["m"] - died + 1)
+            k = [c for c in self.kids if alone(c)]
             if k:
-                m = min(max(c["m"] for c in k), 13 - died if died else 12)
+                m = max(alone(c) for c in k)
                 v = (p["single_parent"] + p["single_parent_more"] * (len(k) - 1)) * m / 12
                 gde -= v
                 self.line("single_parent", "Single-parent relief", -v, "§ 24b", f"for {m} of 12 months" if m < 12 else "")
@@ -615,7 +623,7 @@ class Calc:
                "cap_choice": "" if not cap else "personal rate (Günstigerprüfung, § 32d(6))" if self.personal else "flat 25%", "cap_taxable": str(cents(cap)),
                "lines": self.lines, "warnings": self.warn, "work": self.wk, "properties": self.props,
                "medical_gap": str(cents(self.medical_gap)), "insurance_room": self.insurance_room,
-               "extra_income": str(cents(extra)), "gde": str(cents(own_gde)), "has_wage": has_wage,
+               "extra_income": str(cents(extra)), "counts": {k: str(cents(v)) for k, v in self.counts.items()}, "gde": str(cents(own_gde)), "has_wage": has_wage,
                "rules": {"id": p.id, "checked": p.checked, "final": p.final}, "benefits": str(cents(raised)), "cap_total": str(cents(cap_total)),
                "saver_unused": str(cents(max(Z, p["saver"] * self.n - cap_total)))}
         return res
