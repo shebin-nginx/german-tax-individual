@@ -27,17 +27,20 @@ You also need one AI runtime: Claude CLI, Codex CLI (both cloud) or Ollama (loca
 Rules are data, one file per year (2018 to 2027). Every amount carries its sentence of the law and a link to the official text
 ([sources](docs/SOURCES.md)). The page **Tax rules** shows them and what changed from the year before.
 
-New rules: **Check the law now** looks up the current and the next year. Code downloads the law from gesetze-im-internet.de, two AI
+New rules: **Check the law now** looks up the current and the next year. The app also does this by itself before it reads papers, if the
+rules were last checked before the year began or before it was over. Code downloads the law from gesetze-im-internet.de, two AI
 readings must agree, and the quoted sentence and number must stand in the law text. Otherwise the old amount stays and is marked.
-Laws that are not in force yet are only shown. An update can be undone.
+New reliefs are added only if they are a simple share with a maximum; you can switch each one off. Laws that are not in force yet are
+only shown. An update can be undone.
 
 ## Privacy
 Claude and Codex are cloud services: the content of the papers you let them read is sent to Anthropic or OpenAI. Answers and amounts
-stay in the app's data folder on your computer. The server listens on 127.0.0.1 only and needs the key in the start link.
+stay in the app's data folder on your computer. The server listens on 127.0.0.1 only and answers only to the page the app opened itself.
 
 ## Not calculated (the app says so when it applies)
 Riester check, income earned abroad, rental property abroad, business accounts, trade tax and VAT, loss carry-back, the income-based
-limit for support payments (Opfergrenze), special church fee, foreign meal allowances. This is a calculation aid, not tax advice.
+limit for support payments (Opfergrenze), special church fee, foreign meal allowances, the energy payment of 2022 (300 EUR). This is a
+calculation aid, not tax advice.
 
 ## Tests
 `python3 -m unittest`, and `python packaging/smoke.py <program>` for an installed build. All papers in the tests are invented.

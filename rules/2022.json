@@ -91,6 +91,12 @@
    "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": "5",
    "q": "oder berufliche Tätigkeit ausschließlich in der häuslichen Wohnung ausübt und keine außerhalb der häuslichen Wohnung belegene Betätigungsstätte aufsucht, für seine gesamte betriebliche und berufliche Betätigung einen Betrag von 5 Euro abziehen, höchstens 600 Euro im Wirtschafts- oder Kalenderjahr;",
@@ -332,6 +338,18 @@
     ]
    },
    "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_low": {
+   "v": 900,
+   "q": "nach Satz 2 Nummer 1 beträgt die Pauschale 900 Euro",
+   "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_high": {
+   "v": 4500,
+   "q": "nach Satz 2 Nummer 2 beträgt die Pauschale 4 500 Euro",
    "u": "https://web.archive.org/web/20221219203131/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
@@ -1165,7 +1183,17 @@
  },
  "extra": [],
  "changes": [],
- "not_covered": [],
+ "not_covered": [
+  {
+   "title": "Energy payment of 300 EUR for everybody who worked in 2022 (Energiepreispauschale)",
+   "what": "If no employer paid it out, for example because you were only self-employed or your job ended before 1 September 2022, the tax office pays it with your tax return. It is taxable.",
+   "law": "§ 112 to § 119",
+   "q": "Die Energiepreispauschale wird mit der Einkommensteuerveranlagung für den Veranlagungszeitraum 2022 festgesetzt",
+   "u": "https://www.gesetze-im-internet.de/estg/__115.html",
+   "effect": "other",
+   "why": "The app does not ask whether an employer paid it"
+  }
+ ],
  "pending": [
   {
    "title": "Annual Tax Act 2026 (Jahressteuergesetz 2026)",

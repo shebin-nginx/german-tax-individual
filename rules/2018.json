@@ -91,6 +91,12 @@
    "u": "https://web.archive.org/web/20180619105819/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://web.archive.org/web/20180812090700/http://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": 0,
    "q": "",
@@ -337,6 +343,20 @@
    "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
    "u": "https://web.archive.org/web/20180619105819/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
+  },
+  "travel_low": {
+   "v": 0,
+   "q": "",
+   "u": "https://web.archive.org/web/20180619105819/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "none",
+   "n": "This lump sum exists since 2021. For earlier years enter the real cost of such trips as medical costs."
+  },
+  "travel_high": {
+   "v": 0,
+   "q": "",
+   "u": "https://web.archive.org/web/20180619105819/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "none",
+   "n": "This lump sum exists since 2021. For earlier years enter the real cost of such trips as medical costs."
   },
   "support_income_free": {
    "v": 624,

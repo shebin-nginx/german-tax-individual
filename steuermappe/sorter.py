@@ -25,20 +25,24 @@ GROUPS = {  # id: (label, folder name, words that point to it)
 SEVERAL, COPIES, NOTTAX = "several-years", "duplicates", "not-for-taxes"
 YEAR = r"(20[0-4]\d)"
 PERIOD = [re.compile(p, re.I) for p in (
-    r"(?:bescheinigung|abrechnung|aufstellung|übersicht|bestätigung|statement|certificate|nachweis|bescheid|erklärung|summary|report)\w*\s+(?:für|for|über|of)?\s*(?:das\s+|the\s+)?(?:kalender|steuer|abrechnungs|beitrags|tax|calendar|financial)?\s?(?:jahr|year)?\s*" + YEAR + r"(?!\d|[.\-/]\d)",
+    r"(?:bescheinigung|abrechnung|aufstellung|übersicht|bestätigung|statement|certificate|nachweis|bescheid|erklärung|summary|report)\w{0,30}\s+(?:für|for|über|of)?\s*(?:das\s+|the\s+)?(?:kalender|steuer|abrechnungs|beitrags|tax|calendar|financial)?\s?(?:jahr|year)?\s*" + YEAR + r"(?!\d|[.\-/]\d)",
     r"(?:kalenderjahr|steuerjahr|veranlagungszeitraum|abrechnungsjahr|beitragsjahr|versicherungsjahr|tax year|calendar year|financial year)e?s?\s*:?\s*" + YEAR + r"(?!\d)",
     r"(?:im|für das|in dem|during the|for the)\s+(?:jahre?|year)\s+" + YEAR + r"(?!\d)",
-    r"0?1\.0?1\.(?:" + YEAR + r")?\s*(?:-|–|bis|to)\s*31\.12\.\s?" + YEAR)]
+    r"0?1\.0?1\.(?:" + YEAR + r")?\s*(?:-|–|bis|to)\s*31\.12\.\s?" + YEAR,
+    r"(?:tag|datum) der (?:geld)?(?:zuwendung|spende)\b[\s\S]{0,120}?\d{1,2}\.\s?\d{1,2}\.\s?" + YEAR)]
 MONTHS = "jan feb mar mär mrz apr may mai jun jul aug sep oct okt nov dec dez".split()
-DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./]\s?\d{1,2}[./]\s?" + YEAR + r"|" + YEAR + r"-\d\d-\d\d|(?:\d{1,2}\.?\s+)?(?:" + "|".join(MONTHS) + r")[a-zä]*\.?,?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?" + YEAR + r")(?!\d)", re.I)
+DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./]\s?\d{1,2}[./]\s?" + YEAR + r"|" + YEAR + r"-\d\d-\d\d|(?:\d{1,2}\.?\s+)?(?:" + "|".join(MONTHS) + r")[a-zä]{0,7}\.?,?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?" + YEAR + r")(?!\d)", re.I)
 PRINTED = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{2,4},\s+\d{1,2}:\d\d")          # header a browser prints: the day it was printed
 BORN = re.compile(r"(?:geb(?:oren|urtsdatum|\.)?|date of birth|born|dob)\W{0,12}(?:am\s+)?[\d./ -]{6,12}", re.I)
+_DAY, _YEARS = r"\d{1,2}\.\s?(?:\d{1,2}\.|[a-zä]+)\s?20\d\d", r"20\d\d(?:\s*(?:bis|und|-|–|,)\s*20\d\d)*"
+CHARITY = re.compile(rf"(?:freistellungs|körperschaftsteuer)bescheid(?:.{{0,200}}?vom\s+{_DAY}(?:.{{0,60}}?für.{{0,60}}?{_YEARS})?|.{{0,60}}?für.{{0,60}}?{_YEARS})|bescheid\s+vom\s+{_DAY}(?=.{{0,80}}§\s*60\s?a)", re.I | re.S)  # a donation receipt names the charity's own tax notice
 TABLES = {".csv", ".xlsx"}
 
 
 def evidence(text, ext=""):
     """What the text itself says. Holds no personal data, so it can be kept."""
-    t = re.sub(r"[ \t\u00a0]+", " ", BORN.sub(" ", PRINTED.sub(" ", text)))
+    text = re.sub(r"\S{120,}", " ", text)                 # code or pictures inside a mail: nothing to read, and slow to search
+    t = re.sub(r"[ \t\u00a0]+", " ", CHARITY.sub(" ", BORN.sub(" ", PRINTED.sub(" ", text))))
     top = dt.date.today().year + 1
     ok = lambda y: 2000 <= int(y) <= top
     period = Counter(y for rx in PERIOD for m in rx.finditer(t) for y in {g for g in m.groups() if g and ok(g)})
@@ -51,10 +55,9 @@ def evidence(text, ext=""):
     return {"period": dict(period), "dates": dict(dates), "groups": {k: n for k, n in groups.items() if n}, "text": len(text.strip()) >= 40, "table": ext in TABLES}
 
 
-def look(path):
-    """Evidence of one file, kept by content so that a second look is free."""
-    h = documents.sha(path)
-    e = store.cached(f"look3-{h}")
+def look(path, h):
+    """Evidence of one file, kept by content (h) so that a second look is free."""
+    e = store.cached(f"look5-{h}")
     if e is None:
         ext, scan = Path(path).suffix.lower(), False
         text = documents.text_of(path)
@@ -62,8 +65,8 @@ def look(path):
             with tempfile.TemporaryDirectory(prefix="steuermappe-") as w:
                 text, scan = documents.read(path, w)["text"], True
         e = {**evidence(text, ext), "scan": scan}
-        store.cache(f"look3-{h}", e)
-    return h, e
+        store.cache(f"look5-{h}", e)
+    return e
 
 
 def years_in(name):
@@ -144,31 +147,44 @@ def save(x):
 
 
 def scan(folder, tick=lambda done, total: None, stop=lambda: False):
-    """Look through a folder. What a person or the AI decided earlier stays, also when a file was moved or renamed."""
+    """Look through a folder. What a person or the AI decided earlier stays: also when a file was moved or renamed, cannot be
+    opened this time, or was not reached because the person pressed Stop."""
     folder = str(Path(folder).resolve())
     files, skipped = documents.listing(folder)
     old = load(fid(folder)) or {"id": fid(folder), "folder": folder, "files": {}, "moves": []}
     known = {}
-    for x in old["files"].values():
-        if x.get("by") in ("you", "ai"):
+    for x in sorted(old["files"].values(), key=lambda x: not x.get("copy_of")):      # the paper itself last: its choice is newer than that of its copies
+        if x.get("by") in ("you", "ai") and x["sha"]:
             known[x["sha"]] = x
     done, out = [0], {}
 
     def one(rel):
         if stop():
             return
+        path, was, h, bad = Path(folder) / rel, old["files"].get(rel) or {}, "", ""
         try:
-            h, e = look(Path(folder) / rel)
-            x = {**decide(rel, e), "by": "look", "sha": h, "scan": e.get("scan") or not e["text"]}
-            if h in known:
-                x.update({k: known[h][k] for k in ("years", "group", "why", "sure", "by") if k in known[h]})
+            h = documents.sha(path)
+            e = look(path, h)
         except Exception as err:
-            x = {**decide(rel, evidence("")), "sha": "", "by": "look", "scan": False, "why": str(err)[:200] or type(err).__name__, "sure": False, "bad": True}
-        out[rel] = x
+            e, bad = evidence(""), str(err)[:200] or type(err).__name__
+        x = {**decide(rel, e), "by": "look", "sha": h, "scan": not bad and bool(e.get("scan") or not e["text"])}
+        if bad:
+            x["sure"] = False
+            if was and h in ("", was["sha"]):
+                x = was
+        if h in known:
+            x.update({k: known[h][k] for k in ("years", "group", "why", "sure", "by") if k in known[h]})
+        out[rel] = {**{k: v for k, v in x.items() if k != "copy_of"}, "bad": bad}
         done[0] += 1
         tick(done[0], len(files))
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(one, files))
+    closed, left = tuple(s["file"] + "/" for s in skipped), [r for r in files if r not in out]
+    if left:
+        skipped.append({"file": f"{len(left)} more files", "why": "not looked at, because you pressed Stop. Open the folder again to go on"})
+    for rel, x in old["files"].items():
+        if rel not in out and (rel in left or rel.startswith(closed)):
+            out[rel] = {k: v for k, v in x.items() if k != "copy_of"}
     seen = {}
     tidy_first = lambda r: (not place_ok(r, out[r]), not any(years_in(d) == set(out[r]["years"]) for d in Path(r).parts[:-1]), len(r), r)
     for rel in sorted(out, key=tidy_first):          # keep the copy that already lies in the right place
@@ -179,7 +195,7 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
             seen[h] = rel
     with store.LOCK:
         now = load(old["id"]) or old
-        now.update(files={r: out[r] for r in files if r in out}, skipped=skipped, looked=dt.datetime.now().isoformat(timespec="seconds"))
+        now.update(files={r: out[r] for r in sorted(out)}, skipped=skipped, looked=dt.datetime.now().isoformat(timespec="seconds"))
         save(now)
     return now
 
@@ -189,7 +205,8 @@ def assign(x, rel, years, group, why, by):
     ys = sorted({int(y) for y in years})
     if any(not 2000 <= y <= dt.date.today().year + 1 for y in ys) or group not in {*GROUPS, "none"}:
         raise ValueError("Unknown year or group")
-    f.update(years=ys, group=group, why=why, by=by, sure=bool(ys) or group == "none")
+    for g in [f, *(g for g in x["files"].values() if f["sha"] and g["sha"] == f["sha"])]:         # a copy is the same paper
+        g.update(years=ys, group=group, why=why, by=by, sure=bool(ys) or group == "none")
     return f
 
 
@@ -300,7 +317,7 @@ def apply(x):
 def undo(x):
     if not x["moves"]:
         raise ValueError("Nothing to undo")
-    root, last, failed, back = Path(x["folder"]), x["moves"][-1], [], []
+    root, last, failed, back, again = Path(x["folder"]), x["moves"][-1], [], [], []
     for a, b in reversed(last["pairs"]):
         try:
             if (root / b).exists():
@@ -308,10 +325,13 @@ def undo(x):
                 tidy(root, b)
                 back.append((b, a))
             elif not (root / a).exists():
-                raise ValueError("the file is no longer there")
+                failed.append({"file": b, "why": "the file is no longer there"})
         except (OSError, ValueError) as e:
             failed.append({"file": b, "why": str(e)})
-    x["moves"].pop()
+            again.insert(0, [a, b])
+    last["pairs"] = again                        # what could not be put back can be tried again
+    if not again:
+        x["moves"].pop()
     renamed(x, back)
     save(x)
     return {"moved": len(back), "failed": failed}

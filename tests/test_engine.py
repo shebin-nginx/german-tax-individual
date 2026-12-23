@@ -145,6 +145,8 @@ class Rules(unittest.TestCase):
     def test_equipment_spread_over_years(self):
         r = E.assess(2025, {}, [f("wage_gross", 50000), f("work_equipment", 3600, years=3, date="2025-07-02")])
         self.assertEqual(r["work"]["A"]["parts"]["Work equipment"], "600.00")
+        each = [E.assess(y, {}, [f("wage_gross", 50000), f("work_equipment", 3600, years=3, date="2022-07-02")])["work"]["A"]["parts"].get("Work equipment") for y in range(2022, 2027)]
+        self.assertEqual(each, ["600.00", "1200.00", "1200.00", "600.00", None])
 
     def test_soli_zone(self):
         r = E.assess(2025, {}, [f("wage_gross", 90000)])
@@ -167,6 +169,97 @@ class Rules(unittest.TestCase):
         r = E.assess(2025, {}, [f("childcare", 100), f("rent_income", 100), f("support", 100), f("severance", 100)])
         self.assertEqual(len([w for w in r["warnings"] if "not linked" in w]), 3)
         self.assertTrue(any("Severance" in w for w in r["warnings"]))
+
+    def test_papers_of_a_spouse_outside_this_return_do_not_count(self):
+        own = [f("wage_gross", 50000), f("wage_tax", 7000)]
+        both = own + [f("wage_gross", 80000, "B"), f("wage_tax", 17000, "B"), f("health_ee", 5600, "B")]
+        for status in ("single", "separated", "divorced", "widowed", "abroad"):
+            pr = {"status": status, "B": {"name": "Bernd"}}
+            self.assertEqual(E.assess(2025, pr, both), E.assess(2025, pr, own))
+            self.assertEqual(D(E.assess(2025, pr, both)["refund"]), -3245)
+
+    def test_widowed_table_in_the_year_after_the_death(self):
+        tax = lambda year: rec(E.assess(2025, {"status": "widowed", "spouse_died": year}, [f("wage_gross", 60000)]), "tax")
+        self.assertEqual([tax(y) for y in (2024, "2024", 2023, None)], [8248, 8248, 13924, 13924])       # § 32a(6) no. 1
+        pr = {"status": "widowed", "spouse_died": 2024, "children": [{"id": "k", "birth": "2015-01-01", "benefit": "no"}]}
+        r = E.assess(2025, pr, [f("wage_gross", 60000), f("cap_income", 3000)])
+        self.assertEqual((rec(r, "kidallow"), rec(r, "cap")), (-(6672 + 2928), 500))                      # whole child allowance, but one saver allowance
+
+    def test_a_house_is_written_off_only_once(self):
+        def net(year, bought, built=1960):
+            h = {"id": "h", "use": "let", "built": built, "bought": bought, "price": 200000, "land_pct": 20, "owner": "A"}
+            return rec(E.assess(year, {"homes": [h]}, [f("rent_income", 12000, ref="h")]), "rent_0")
+        self.assertEqual([net(y, "1970-01-15") for y in (2019, 2020, 2025)], [8800, 12000, 12000])         # 50 years at 2%
+        self.assertEqual([net(y, "1969-07-15") for y in (2018, 2019, 2020)], [8800, 10400, 12000])         # the last half year
+
+    def test_more_refunded_than_paid_is_income(self):
+        """§ 10(4b): otherwise the refund of an earlier year would stay untaxed."""
+        w = f("wage_gross", 50000)
+        r = E.assess(2025, {}, [w, f("church_refund", 3000)])
+        self.assertEqual((rec(r, "tax"), rec(r, "surplus"), rec(r, "gde")), (11311, 3000, 48770))
+        r = E.assess(2025, {}, [w, f("health_private", 1000), f("health_refund", 1400)])
+        self.assertEqual((rec(r, "surplus"), rec(r, "health")), (400, 0))
+
+    def test_disability_and_the_way_to_work(self):
+        job = {"km": 30, "office_days": 200, "car": True}
+        tax = lambda **q: rec(E.assess(2025, {"A": {"jobs": [{**job}], **q}}, [f("wage_gross", 50000)]), "tax")
+        self.assertEqual(tax(gdb=80), 8708)                                                               # 0.30 EUR per km there and back, § 9(2)
+        self.assertEqual(tax(gdb=60, mark="G"), E.tariff(2025, D(50000 - 3600 - 36 - 1440), False))
+        self.assertEqual(tax(gdb=60), E.tariff(2025, D(50000 - 1960 - 36 - 1440), False))
+        r = E.assess(2025, {"A": {"jobs": [{**job, "car": False}], "gdb": 80}}, [f("wage_gross", 50000)])
+        self.assertEqual(rec(r, "wk_A"), -1960)
+
+    def test_trips_because_of_a_disability(self):
+        """The lump sum of § 33(2a) counts like medical costs, so only what is above the own share helps."""
+        go = lambda year, **q: E.assess(year, {"A": q}, [f("wage_gross", 20000)])
+        own = E.own_burden(R.get(2025)["burden"], D(20000 - 1230), False, 0)
+        self.assertEqual(rec(go(2025, gdb=100, mark="aG"), "medical"), -(4500 - own))
+        self.assertIsNone(rec(go(2025, gdb=80), "medical"))                                                # 900 is below the own share
+        self.assertIsNone(rec(go(2020, gdb=100, mark="aG"), "medical"))                                    # since 2021
+        self.assertEqual(rec(go(2025, mark="H"), "disab_0") or rec(go(2025, mark="H"), "disab"), -7400)
+
+    def test_business_trips_by_own_car(self):
+        r = E.assess(2025, {"A": {"trip_km": 6000}}, [f("wage_gross", 50000)])
+        self.assertEqual(rec(r, "wk_A"), -1800)
+
+    def test_a_mini_job_is_left_out(self):
+        jobs = [{"km": 30, "office_days": 200, "car": True}, {"km": 50, "office_days": 200, "car": True, "mini": True}]
+        self.assertEqual(rec(E.assess(2025, {"A": {"jobs": jobs}}, [f("wage_gross", 50000)]), "wk_A"), -1960)
+
+    def test_first_year_of_an_employer_pension(self):
+        fx = [f("wage_gross", 49000), f("wage_pension", 9000)]
+        r = E.assess(2025, {"A": {"wage_pension_from": 2025, "wage_pension_months": 3}}, fx)
+        self.assertEqual((rec(r, "cpen_A"), rec(r, "tax")), (-322, 9749))                                  # 3/12 of 990 + 297, § 19(2)
+        self.assertEqual(rec(E.assess(2025, {"A": {"wage_pension_from": 2025}}, fx), "cpen_A"), -1287)
+
+    def test_old_age_relief_on_investment_income_at_the_personal_rate(self):
+        q = {"birth_year": 1953, "pension_free": 4800}
+        r = E.assess(2025, {"A": q}, [f("pension_income", 22000), f("cap_income", 6000), f("health_private", 1700), f("care_ee", 700)])
+        self.assertIn("personal", r["cap_choice"])
+        self.assertEqual((rec(r, "age_cap"), rec(r, "tax")), (-912, E.tariff(2025, D(22000 - 4800 - 102 - 36 - 2400 + 5000 - 912), False)))
+
+    def test_benefits_count_less_the_unused_lump_sum(self):
+        """§ 32b(2) no. 1"""
+        r = E.assess(2025, {}, [f("other_income", 30000), f("benefit", 12000)])
+        self.assertEqual((rec(r, "tax"), r["benefits"]), (5558, "12000.00"))
+        r = E.assess(2025, {"status": "married"}, [f("wage_gross", 55000), f("benefit", 14000, "B")])
+        self.assertEqual(rec(r, "tax"), 8466)
+
+    def test_severance_without_another_wage_gets_the_lump_sum(self):
+        r = E.assess(2025, {}, [f("severance", 100000)])
+        self.assertEqual((rec(r, "wk_A"), rec(r, "tax")), (-1230, 7880))
+
+    def test_only_a_wage_earner_loses_the_sick_pay_share(self):
+        self.assertEqual(rec(E.assess(2025, {}, [f("wage_gross", 50000), f("health_ee", 5000)]), "health"), -4800)
+        self.assertEqual(rec(E.assess(2025, {}, [f("pension_income", 20000), f("health_ee", 5000)]), "health"), -5000)
+
+    def test_months_of_a_child_come_from_the_birth_date(self):
+        def m(birth, year=2025, **c):
+            return E.child_months({"birth": birth, **c}, year)
+        self.assertEqual([m("2025-01-31"), m("2025-11-02"), m("2026-01-01"), m("2015-05-05")], [12, 2, 0, 12])
+        self.assertEqual([m("2007-05-05"), m("2007-05-01"), m("2007-01-01"), m("2006-05-05")], [5, 4, 0, 0])       # until the 18th birthday
+        self.assertEqual([m("2006-05-05", education="yes"), m("2000-05-05", education=True), m("1999-05-05", education="yes")], [12, 5, 0])
+        self.assertEqual([m("1999-05-05", months="3"), m("2015-05-05", months=0), m(""), m("2006-05-05", education="no")], [3, 0, 12, 0])
 
     def test_2022_voluntary_deadline(self):
         x = E.deadline(2022, False, dt.date(2026, 12, 22))

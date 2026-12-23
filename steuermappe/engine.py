@@ -91,8 +91,45 @@ def child_key(c, n):
     return f"child:{c.get('id') or n}"
 
 
-def child_months(c):
-    return max(0, min(12, i(c.get("months", 12))))
+def studying(c):
+    return c.get("education") in (True, "yes")
+
+
+def child_months(c, year):
+    """Months that count for child benefit and allowance: as entered, otherwise from the date of birth (§ 32(3) to (5))."""
+    if c.get("months") not in (None, ""):
+        return max(0, min(12, i(c["months"])))
+    b, age = str(c.get("birth") or ""), child_age(c, year)
+    if age is None or len(b) < 10:
+        return 12
+    month = i(b[5:7])
+    until = month - (b[8:10] == "01")                    # somebody born on the 1st completes the year on the day before
+    if age <= 0:
+        return 13 - month if age == 0 else 0
+    if age < 18 or studying(c) and age < 25:
+        return 12
+    return until if age == (25 if studying(c) else 18) else 0
+
+
+def mine(pr, facts):
+    """Papers of a spouse who is not part of this return never count in it."""
+    return facts if married(pr) else [f for f in facts if f.get("person") != "B"]
+
+
+def split_table(pr, year):
+    """The table for couples also applies to a widowed person in the year after the spouse died (§ 32a(6) no. 1)."""
+    return pr.get("status") == "widowed" and i(pr.get("spouse_died")) == year - 1
+
+
+def mark(q):
+    """Mark in the disability card. Care grade 4 or 5 counts as H."""
+    return "H" if q.get("helpless") else str(q.get("mark") or "")
+
+
+def months_off(bought, total, year):
+    """How many months of this year something is still written off. total: its whole life in months."""
+    before = 12 * (year - i(bought[:4])) - (i(bought[5:7]) or 1) + 1
+    return max(0, min(total, before + 12) - max(0, before))
 
 
 class Calc:
@@ -100,7 +137,9 @@ class Calc:
         self.y, self.p, self.pr, self.who, self.split = year, R.get(year), profile, who, split
         self.couple = married(profile)
         self.facts, self.lines, self.warn = facts, [], []
-        self.n = 2 if split else 1
+        self.n = len(who)                                 # maximums count per person
+        self.sev = self.surplus = Z
+        self.wk, self.active_wage, self.costs = {}, {}, {}
 
     # share of an amount that belongs to the people being assessed
     def share(self, person):
@@ -120,8 +159,7 @@ class Calc:
             a = d(f["amount"])
             yrs = max(1, i(f.get("years") or 1))
             if yrs > 1:   # written off over several years, by month
-                m = int(f["date"][5:7]) if f.get("date") and f["date"][:4] == str(self.y) else 1
-                a = a / yrs * (13 - m) / 12
+                a = a * months_off(f.get("date") or str(self.y), yrs * 12, self.y) / (yrs * 12)
             t += a * (D(1) if person else self.share(f.get("person", "joint")))
         return t
 
@@ -150,15 +188,21 @@ class Calc:
         parts = {}
         commute = Z
         home = Z
+        real = i(q.get("gdb")) >= 70 or i(q.get("gdb")) >= 50 and mark(q) in ("G", "aG")      # § 9(2) sentence 3: real cost, both ways
         for j in q.get("jobs") or []:
+            if j.get("mini"):                               # taxed at a flat rate by the employer: neither pay nor costs count (§ 40a(5), § 40(3))
+                continue
             c = km_cost(p, j.get("km"), j.get("office_days"))
             if not j.get("car"):
                 c = max(min(c, p["km_cap"]), d(j.get("ticket")))
+            elif real:
+                c = max(c, 2 * floor(d(j.get("km"))) * d(j.get("office_days")) * p["km_trip"])
             commute += ceil(c)
             home += d(j.get("home_days")) * p["home_day"]
         parts["Commute"] = max(Z, commute - self.sp("wage_commute_free", w))
         parts["Home office days"] = min(home, p["home_cap"])
         parts["Meal allowance on business trips"] = (d(q.get("trip_days_8h")) + d(q.get("trip_days_travel"))) * p["meal_short"] + d(q.get("trip_days_24h")) * p["meal_full"]
+        parts["Business trips by own car"] = d(q.get("trip_km")) * p["km_trip"]
         dh = q.get("second_home") or {}
         if dh.get("active"):
             parts["Second home: rent"] = min(self.sp("double_rent", w), p["second_home_cap"] * max(0, min(12, i(dh.get("months")))))
@@ -181,33 +225,37 @@ class Calc:
         return v if x["cap"] is None else min(v, x["cap"])
 
     def employment(self, w):
-        p = self.p
+        p, q = self.p, self.person(w)
         gross = floor(self.sp("wage_gross", w))
         old = min(gross, self.sp("wage_pension", w))              # employer pension contained in the gross wage
         free = Z
         if old:
-            pct, top, add = self.cohort("civil_pension", self.person(w).get("wage_pension_from") or self.y)
-            free = min(old, min(ceil(old * pct), top) + add)
-            self.line(f"cpen_{w}", f"{self.name(w)}: tax-free part of the employer pension", -free, "§ 19(2)")
+            pct, top, add = self.cohort("civil_pension", q.get("wage_pension_from") or self.y)
+            m = max(1, min(12, i(q.get("wage_pension_months") or 12)))             # worked out for a whole year, then only the months paid
+            free = min(old, ceil((min(ceil(old * 12 / m * pct), top) + add) * m / 12))
+            self.line(f"cpen_{w}", f"{self.name(w)}: tax-free part of the employer pension", -free, "§ 19(2)", f"for {m} of 12 months" if m < 12 else "")
+        inside, sev = self.sp("severance_in", w), self.sp("severance", w)          # field 19 is inside the wage, field 10 comes on top of it
         parts = self.work_costs(w)
         actual = max(Z, sum(parts.values(), Z))
         union = self.sp("union", w)
-        lump = min(p["employee_lump"], gross - old)
+        lump = min(p["employee_lump"], gross - old + sev)
         old_lump = min(p["pension_lump"], old - free)
         if p["union_on_top"]:                                   # § 9a: union fees in addition to the lump sum
             used = max(actual, lump) + union
         else:
             used = max(actual + union, lump)
-        self.wk = getattr(self, "wk", {})
+        self.costs[w] = max(actual, lump)
+        self.sev += max(Z, inside + sev - max(Z, used - (gross - old - inside)))        # costs come off the normal wage first
         self.wk[w] = {"parts": {k: str(cents(v)) for k, v in parts.items()}, "actual": str(cents(actual + union)),
                       "lump": str(lump), "used": str(cents(used)), "gross": str(cents(gross))}
         if gross or used:
             self.line(f"wage_{w}", f"{self.name(w)}: gross wage", gross, "§ 19")
+            if sev:
+                self.line(f"sev_{w}", f"{self.name(w)}: severance pay on top of it", sev, "§ 34")
             self.line(f"wk_{w}", f"{self.name(w)}: work costs", -used - old_lump, "§ 9, § 9a",
                       "lump sum" if used == lump else "actual costs")
-        self.active_wage = getattr(self, "active_wage", {})
-        self.active_wage[w] = gross - old
-        return gross - free - used - old_lump
+        self.active_wage[w] = gross - old + sev
+        return gross + sev - free - used - old_lump
 
     def cohort(self, key, year):
         """Tables by starting year: the entry of that year, or the nearest one."""
@@ -242,10 +290,7 @@ class Calc:
             return Z
         base = max(Z, self.active_wage.get(w, Z)) + max(Z, other)
         pct, top = self.cohort("age_relief", born + 65)
-        v = min(ceil(base * pct), top)
-        if v:
-            self.line(f"age_{w}", f"{self.name(w)}: old-age relief", -v, "§ 24a")
-        return v
+        return min(ceil(base * pct), top)
 
     def rental(self):
         out = Z
@@ -264,11 +309,7 @@ class Calc:
             if price and built:
                 rate = next(z["rate"] for z in reversed(self.p["afa"]) if built >= z["from"])
                 by = str(h.get("bought") or "")
-                m = 12
-                if by[:4] == str(self.y):
-                    m = 13 - (i(by[5:7]) or 1)
-                elif by[:4].isdigit() and int(by[:4]) > self.y:
-                    m = 0
+                m = months_off(by, int(12 / rate), self.y) if by[:4].isdigit() else 12           # § 7(4): until it is fully written off
                 cost["Depreciation"] = ceil(price * (100 - land) / 100 * rate * m / 12)
                 if by[:4].isdigit() and self.y - int(by[:4]) <= 3 and cost["Repairs"] > price * (100 - land) / 100 * D("0.15") / D("1.19"):
                     self.warn.append(f"{h.get('label') or 'Rental'}: repairs near 15% of the building price within 3 years of purchase must be depreciated instead (§ 6(1) no. 1a).")
@@ -297,9 +338,12 @@ class Calc:
         pension = max(Z, ceil(ceil(min(er + ee, p["pension_cap"] * self.n)) * p["pension_pct"]) - floor(er))
         # voluntary members: field 25 holds the full contribution, and the employer's share in 24 comes off again
         health, sub = self.s("health_ee"), self.s("health_er")
-        cut = floor(max(Z, health - sub) * p["sick_pay_cut"])
+        # only people with a wage can get sick pay from it: not pensioners, students or the self-employed
+        cut = sum((floor(max(Z, self.sp("health_ee", w) - self.sp("health_er", w)) * p["sick_pay_cut"]) for w in self.who if self.active_wage[w]), Z)
         core = ceil(health) - cut + ceil(self.s("care_ee")) + ceil(self.s("health_private")) + ceil(self.s("child_health"))
-        core = max(Z, core - floor(sub + self.s("care_er")) - floor(self.s("health_refund")))
+        core, back = max(Z, core - floor(sub + self.s("care_er"))), floor(self.s("health_refund"))
+        self.surplus += max(Z, back - core)
+        core = max(Z, core - back)
         extra = cut + ceil(self.s("unemp_ee")) + ceil(self.s("insurance_other"))
         other = max(core, min(core + extra, sum((self.ins_cap(w) for w in self.who), Z)))
         self.insurance_room = other > core
@@ -314,15 +358,17 @@ class Calc:
     def children(self):
         out = []
         for n, c in enumerate(self.pr.get("children") or []):
-            m = child_months(c)
-            half = d(c.get("share") or (1 if self.couple or self.pr.get("status") == "abroad" else "0.5"))
+            m = child_months(c, self.y)
+            half = d(c.get("share") or (1 if self.couple or self.pr.get("status") in ("abroad", "widowed") else "0.5"))
             out.append({**c, "n": n, "key": child_key(c, n), "m": m, "share": half * (D(len(self.who)) / 2 if self.couple else 1),
                         "factor": d(c.get("factor") or 1), "age": child_age(c, self.y)})
         return out
 
     def special(self, gde):
         p = self.p
-        t = max(Z, ceil(self.s("wage_church") + self.s("church_paid")) - floor(self.s("church_refund")))
+        t = ceil(self.s("wage_church") + self.s("church_paid")) - floor(self.s("church_refund"))
+        self.surplus += max(Z, -t)
+        t = max(Z, t)
         don = min(ceil(self.s("donation")), max(Z, gde) * p["donation_pct"])
         edu = sum((min(self.sp("education_first", w), p["edu_cap"]) for w in self.who), Z)
         care = school = Z
@@ -372,11 +418,13 @@ class Calc:
     def extraordinary(self, gde):
         p, out = self.p, Z
         counted = [c for c in self.kids if c["m"]]
-        med = max(Z, self.s("medical") + self.s("funeral") - self.s("medical_refund"))
+        people = [(self.name(w), self.person(w), D(1)) for w in self.who] + [(c.get("name") or "Child", c, c["share"]) for c in counted]
+        travel = sum((self.travel(q) * sh for _, q, sh in people), Z)
+        med = max(Z, self.s("medical") + self.s("funeral") - self.s("medical_refund")) + travel
         own = own_burden(p["burden"], max(Z, gde), self.split, len(counted))
         self.medical_gap = max(Z, own - med)
         if med > own:
-            out += -self.line("medical", "Medical and similar costs above your own share", -(med - own), "§ 33", f"own share {cents(own)}")
+            out += -self.line("medical", "Medical and similar costs above your own share", -(med - own), "§ 33", f"own share {cents(own)}" + (f", with {cents(travel)} for trips because of a disability" if travel else ""))
         for n, r in enumerate(self.pr.get("support") or []):
             fx = [f for f in self.facts if f["cat"] == "support" and str(f.get("ref") or "") == str(r.get("id") or n)]
             paid = sum((d(f["amount"]) for f in fx), Z)
@@ -398,15 +446,14 @@ class Calc:
                 out += -self.line(f"support_{n}", f"Support for {r.get('name') or 'relative'}", -v, "§ 33a(1)", f"maximum {cap}" + (f", one of {heads} people in the household" if heads > 1 else ""))
             self.warn.append(f"Support for {r.get('name') or 'relative'}: the tax office also applies an income-based limit (Opfergrenze) that this estimate leaves out, and wants proof of need.")
         for c in self.kids:
-            if c["age"] is not None and c["age"] >= 18 and c.get("education") and c.get("away") and c["m"]:
+            if c["age"] is not None and c["age"] >= 18 and studying(c) and c.get("away") and c["m"]:
                 m = min(c["m"], i(c.get("away_months") or 12))
                 if c["age"] == 18:
                     m = min(m, 13 - (i(str(c.get("birth"))[5:7]) or 1))
                 v = ceil(p["training_allow"] * c["factor"] * m / 12) * c["share"]
                 out += -self.line(f"train_{c['n']}", f"{c.get('name') or 'Child'}: studying away from home", -v, "§ 33a(2)")
-        people = [(self.name(w), self.person(w), D(1)) for w in self.who] + [(c.get("name") or "Child", c, c["share"]) for c in self.kids if c["m"]]
         for nm, q, sh in people:
-            if q.get("helpless"):
+            if mark(q) == "H":
                 v = p["helpless"]
             else:
                 v = next((a for g, a in sorted(p["disability"].items(), reverse=True) if i(q.get("gdb")) >= g), Z)
@@ -418,11 +465,19 @@ class Calc:
                 out += -self.line("carelump", f"{self.name(w)}: allowance for caring for a relative", -v, "§ 33b(6)")
         return out
 
+    def travel(self, q):
+        """§ 33(2a): a lump sum for trips because of a disability. Counts like medical costs, so only above the own share."""
+        g, m = i(q.get("gdb")), mark(q)
+        return self.p["travel_high"] if m in ("aG", "H") else self.p["travel_low"] if g >= 80 or g >= 70 and m == "G" else Z
+
     def capital(self):
         fund = self.s("cap_equity_fund") * (1 - self.p["fund_free"])
         general = self.s("cap_income") + fund - self.s("cap_loss")
         stock = max(Z, self.s("cap_stock_gain") - self.s("cap_stock_loss"))
         total = max(Z, general + stock)
+        own = {w: max(Z, sum((self.sp(c, w) for c in ("cap_income", "cap_equity_fund", "cap_stock_gain")), Z) - self.sp("cap_loss", w) - self.sp("cap_stock_loss", w)) for w in self.who}
+        whole = sum(own.values(), Z)
+        self.cap_part = {w: own[w] / whole if whole else D(1) / len(self.who) for w in self.who}
         return max(Z, total - self.p["saver"] * self.n), total
 
     # ---- everything together -------------------------------------------
@@ -435,6 +490,7 @@ class Calc:
         emp = {w: self.employment(w) for w in self.who}
         rent = self.rental()
         extra = rent
+        other, relief = {}, {}
         for w in self.who:
             g = self.sp("private_sale_gain", w) - self.sp("private_sale_loss", w)
             g = Z if g < p["private_sale"] else g
@@ -446,15 +502,18 @@ class Calc:
                 got = self.sp("x_" + x["id"], w)
                 v += max(Z, got - (got * x["pct"] if x["cap"] is None else min(got * x["pct"], x["cap"])))
             pen = self.pension(w)
-            relief = self.age_relief(w, g + o + b + v + rent / len(self.who))
-            emp[w] -= relief
+            other[w] = g + o + b + v + rent / len(self.who)
+            relief[w] = self.age_relief(w, other[w])
+            if relief[w]:
+                self.line(f"age_{w}", f"{self.name(w)}: old-age relief", -relief[w], "§ 24a")
+            emp[w] -= relief[w]
             extra += pen + v
             for k, lab, v, law in (("vol", "volunteer pay above the tax-free amount", v, "§ 3 no. 26, 26a"), ("ps", "private sales", g, "§ 23"), ("oi", "other income", o, "§ 22 no. 3"), ("se", "self-employment", b, "§§ 15, 18")):
                 if v:
                     self.line(f"{k}_{w}", f"{self.name(w)}: {lab}", v, law)
             extra += g + o + b
         gde = sum(emp.values(), Z) + extra
-        has_wage = any(self.sp("wage_gross", w) for w in self.who)
+        has_wage = any(self.sp("wage_gross", w) or self.sp("severance", w) for w in self.who)
         hardship = Z
         if has_wage and 0 < extra <= p["side_ease_top"]:
             hardship = extra if extra <= p["side_limit"] else p["side_ease_top"] - extra
@@ -464,26 +523,31 @@ class Calc:
                 v = (p["single_parent"] + p["single_parent_more"] * (len(k) - 1)) * max(c["m"] for c in k) / 12
                 gde -= v
                 self.line("single_parent", "Single-parent relief", -v, "§ 24b")
-        sev = self.s("severance") + self.s("severance_in")         # field 10 comes on top of the wage, field 19 is inside it
-        gde += self.s("severance")
         self.line("gde", "Total income", gde, "§ 2(3)")
         self.gde = gde
         back = min(self.s("loss_forward"), max(Z, gde))
         if back:
             self.line("lossfw", "Loss carried forward from earlier years", -back, "§ 10d")
         zve = gde - back - self.special(gde) - self.provisions() - self.extraordinary(gde)
-        self.sev = min(sev, max(Z, zve))
+        if self.surplus:
+            zve += self.line("surplus", "Church tax or health insurance: more refunded than paid", self.surplus, "§ 10(4b)")
+        self.sev = min(self.sev, max(Z, zve))
         if hardship:
             zve -= -self.line("hardship", "Small side income relief", -hardship, "§ 46(3), § 70 EStDV")
-        benefits = self.s("benefit")
+        raised, benefits = self.s("benefit"), Z
+        for w in self.who:                                          # § 32b(2) no. 1: less the lump sum for work costs, as far as the wage did not use it
+            benefits += max(Z, self.sp("benefit", w) - max(Z, p["employee_lump"] - self.costs[w]))
         cap, cap_total = self.capital()
         flat = self.settle(zve, benefits, cap, Z)
         best = flat
         if cap > 0:
-            alt = self.settle(zve + cap, benefits, Z, cap)
+            more = sum((self.age_relief(w, other[w] + cap * self.cap_part[w]) - relief[w] for w in self.who), Z)
+            alt = self.settle(zve + cap - more, benefits, Z, cap - more)
             if alt["total"] < flat["total"]:
                 best = alt
                 best["cap_choice"] = "personal rate (Günstigerprüfung, § 32d(6))"
+                if more:
+                    self.line("age_cap", "Old-age relief on the investment income", -more, "§ 24a")
         paid = {k: self.s(k) for k in ("wage_tax", "wage_soli", "wage_church", "cap_tax", "cap_soli", "cap_church", "prepaid")}
         paid.update({k: ceil(paid[k]) for k in ("wage_tax", "cap_tax")})                  # § 36(3)
         prepaid = sum(paid.values(), Z)
@@ -497,7 +561,7 @@ class Calc:
                                ("soli", "Solidarity surcharge", best["soli"], "SolzG"), ("churchtax", "Church tax", best["church"], ""),
                                ("paid", "Already paid or withheld", -prepaid, "§ 36")):
             if v:
-                self.line(k, lab, v, law)
+                self.line(k, lab, v, law, f"at a higher rate because of {cents(benefits)} parental, unemployment or similar pay (§ 32b)" if k == "tax" and benefits else "")
         self.unsupported()
         res = {"year": y, "who": list(self.who), "split": self.split, "zve": str(floor(max(Z, best["zve"]))),
                "total_tax": str(cents(best["total"])), "prepaid": str(cents(prepaid)),
@@ -506,7 +570,7 @@ class Calc:
                "lines": self.lines, "warnings": self.warn, "work": self.wk, "properties": self.props,
                "medical_gap": str(cents(self.medical_gap)), "insurance_room": self.insurance_room,
                "extra_income": str(cents(extra)), "gde": str(cents(gde)), "has_wage": has_wage,
-               "rules": {"id": p.id, "checked": p.checked, "final": p.final}, "benefits": str(cents(benefits)), "cap_total": str(cents(cap_total)),
+               "rules": {"id": p.id, "checked": p.checked, "final": p.final}, "benefits": str(cents(raised)), "cap_total": str(cents(cap_total)),
                "saver_unused": str(cents(max(Z, p["saver"] * self.n - cap_total)))}
         return res
 
@@ -555,7 +619,7 @@ class Calc:
         credit = min(self.all_credits(), tax)
         # soli and church tax always use the child allowances (§ 3(2) SolzG, § 51a EStG)
         q = self.s("cap_foreign_tax")
-        q_tariff = min(q, tax - credit) if cap_in_tariff else Z
+        q_tariff = min(q, tax - credit, max(Z, tax - self.table(cur - cap_in_tariff, benefits))) if cap_in_tariff else Z      # § 32d(6): only against the tax on this income
         base = max(Z, self.table(zve - allow_all, benefits) - self.all_credits() - q_tariff)
         members = [w for w in self.who if self.person(w).get("church")]
         rate = D("0.08") if self.pr.get("state") in ("BY", "BW") else D("0.09")
@@ -564,7 +628,7 @@ class Calc:
         v = 1 / p["cap_rate"]                                    # § 32d(1): (e - v*q) / (v + church rate)
         qf = min(q, cap / v)
         ct = cents(max(Z, (cap - v * qf) / (v + k))) if cap else Z
-        free = p["soli_free"] * self.n
+        free = p["soli_free"] * (2 if self.split else 1)
         soli = Z if base <= free else cents(min(base * p["soli_rate"], (base - free) * p["soli_ease"]))
         soli += cents(ct * p["soli_rate"])
         church = cents(base * k) + cents(ct * k)
@@ -605,8 +669,9 @@ class Calc:
 
 def assess(year, profile, facts):
     """Best filing option for these facts."""
+    facts = mine(profile, facts)
     if not married(profile):
-        r = Calc(year, profile, facts, ("A",), False).run()
+        r = Calc(year, profile, facts, ("A",), split_table(profile, year)).run()
         r["option"] = "Individual"
         return r
     joint = Calc(year, profile, facts, ("A", "B"), True).run()
@@ -620,7 +685,7 @@ def assess(year, profile, facts):
 
 def mandatory(year, profile, res, facts):
     """Reasons a return is compulsory (§ 46(2) EStG, § 56 EStDV)."""
-    p = R.get(year)
+    p, facts = R.get(year), mine(profile, facts)
     lim, why = p["side_limit"], []
     couple = married(profile)
     if not res["has_wage"]:

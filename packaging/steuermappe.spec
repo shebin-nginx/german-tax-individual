@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 ROOT = os.path.dirname(SPECPATH)
 VERSION = os.environ["STEUERMAPPE_VERSION"]
-datas = [(os.path.join(ROOT, "web"), "web"), (os.path.join(ROOT, "rules"), "rules")]
+datas = [(os.path.join(ROOT, "web"), "web"), (os.path.join(ROOT, "rules"), "rules"), (os.path.join(ROOT, "VERSION"), ".")]
 binaries, hidden = [], []
 for p in ("pypdfium2", "pypdfium2_raw", "pi_heif"):
     d, b, h = collect_all(p)

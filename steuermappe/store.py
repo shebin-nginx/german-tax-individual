@@ -21,6 +21,8 @@ def _write(path, obj):
     fd, tmp = tempfile.mkstemp(dir=path.parent)          # created 0600
     with os.fdopen(fd, "w", encoding="utf8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -28,6 +30,9 @@ def _read(path):
     try:
         return json.loads(path.read_text(encoding="utf8"))
     except FileNotFoundError:
+        return None
+    except ValueError:                                   # damaged: put aside, so that one bad file never stops the app
+        os.replace(path, path.with_suffix(".damaged"))
         return None
 
 
@@ -42,6 +47,10 @@ def read_json(kind, name):
 def write_json(kind, name, obj):
     with LOCK:
         _write(ROOT / kind / f"{name}.json", obj)
+
+
+def forget(kind, name):
+    (ROOT / kind / f"{name}.json").unlink(missing_ok=True)
 
 
 def cases(folder=None):
@@ -97,7 +106,7 @@ def carry(p, year):
         for j in (p.get(w) or {}).get("jobs") or []:
             for k in ("office_days", "home_days", "ticket"):
                 j.pop(k, None)
-        for k in ("trip_days_8h", "trip_days_24h", "trip_days_travel"):
+        for k in ("trip_days_8h", "trip_days_24h", "trip_days_travel", "trip_km", "wage_pension_months"):
             (p.get(w) or {}).pop(k, None)
         for k in ("months", "trips"):
             ((p.get(w) or {}).get("second_home") or {}).pop(k, None)

@@ -92,6 +92,12 @@
    "u": "https://web.archive.org/web/20241122144315/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": "6",
    "q": "kann für die gesamte betriebliche und berufliche Betätigung ein Betrag von 6 Euro (Tagespauschale), höchstens 1 260 Euro im Wirtschafts- oder Kalenderjahr, abgezogen werden.",
@@ -335,6 +341,18 @@
     ]
    },
    "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
+   "u": "https://web.archive.org/web/20241122144315/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_low": {
+   "v": 900,
+   "q": "nach Satz 2 Nummer 1 beträgt die Pauschale 900 Euro",
+   "u": "https://web.archive.org/web/20241122144315/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_high": {
+   "v": 4500,
+   "q": "nach Satz 2 Nummer 2 beträgt die Pauschale 4 500 Euro",
    "u": "https://web.archive.org/web/20241122144315/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
@@ -1164,7 +1182,7 @@
  "dates": {
   "due": "2025-07-31",
   "adviser": "2026-04-30",
-  "voluntary": "2028-12-31"
+  "voluntary": "2029-01-02"
  },
  "extra": [],
  "changes": [

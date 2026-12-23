@@ -90,6 +90,12 @@
    "u": "https://www.gesetze-im-internet.de/estg/__9.html",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": 6,
    "q": "kann für die gesamte betriebliche und berufliche Betätigung ein Betrag von 6 Euro (Tagespauschale), höchstens 1 260 Euro im Wirtschafts- oder Kalenderjahr, abgezogen werden.",
@@ -331,6 +337,18 @@
     ]
    },
    "q": "bei einem Gesamtbetrag\nder Einkünfte | bis\n15 340\nEUR | über\n15 340\nEUR\nbis\n51 130\nEUR | über\n51 130\nEUR |",
+   "u": "https://www.gesetze-im-internet.de/estg/__33.html",
+   "s": "read"
+  },
+  "travel_low": {
+   "v": 900,
+   "q": "nach Satz 2 Nummer 1 beträgt die Pauschale 900 Euro",
+   "u": "https://www.gesetze-im-internet.de/estg/__33.html",
+   "s": "read"
+  },
+  "travel_high": {
+   "v": 4500,
+   "q": "nach Satz 2 Nummer 2 beträgt die Pauschale 4 500 Euro",
    "u": "https://www.gesetze-im-internet.de/estg/__33.html",
    "s": "read"
   },
@@ -1197,7 +1215,9 @@
    "date": "2026-12-18",
    "url": "https://dserver.bundestag.de/brd/2026/0693-26.pdf",
    "for": "child_eea",
-   "what": "Passed on 18 December 2026, not published by 22 December. Once it is in force, children who live in another EU or EEA country get the full allowances, and a home sold because of a divorce can stay tax-free."
+   "what": "Passed on 18 December 2026, not published by 22 December. Once it is in force, children who live in another EU or EEA country get the full allowances, and a home sold because of a divorce can stay tax-free.",
+   "passage": "Kind ohne Wohnsitz in einem Mitgliedstaat der Europäischen Union",
+   "then": "In force. Children who live in another EU or EEA country get the full allowances. This version of the app does not calculate that."
   }
  ]
 }

@@ -1,5 +1,5 @@
 """One folder with papers of many years: sorting, moving, undoing, reading. No AI: its answers are made up here."""
-import shutil, tempfile, time, unittest
+import tempfile, threading, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 from unittest import mock
 from steuermappe import documents, extract, runtimes, server, sorter, store
@@ -26,6 +26,11 @@ class YearAndKind(unittest.TestCase):
     def test_a_bank_list_belongs_to_every_year_it_names(self):
         t = "Datum;Empfänger;Verwendungszweck;Betrag\n2024-02-03;A;Miete;-300,00\n2025-03-03;A;Miete;-300,00\n"
         self.assertEqual(seen("bank.csv", t, ".csv"), ([2024, 2025], "transfers", True))
+
+    def test_the_tax_notice_of_a_charity_is_not_the_year_of_the_donation(self):
+        t = ("Bestätigung über Geldzuwendungen\nBetrag der Zuwendung 150,00 EUR, Tag der Zuwendung: 14.12.2024\nWir sind nach dem Freistellungsbescheid bzw. nach der Anlage zum "
+             "Körperschaftsteuerbescheid des Finanzamtes Musterstadt vom 12.05.2022 für den letzten Veranlagungszeitraum 2021 von der Körperschaftsteuer befreit.\nMusterstadt, 20.01.2025")
+        self.assertEqual(seen("spende.pdf", t)[:2], ([2024], "donations"))
 
     def test_nothing_is_guessed(self):
         self.assertEqual(seen("IMG_1.jpg", ""), ([], "other", False))
@@ -75,6 +80,18 @@ class Moving(Base):
         self.assertEqual(self.tree(), before)
         self.assertFalse((self.dir / "2023").exists())
 
+    def test_undo_can_be_tried_again(self):
+        self.fill()
+        before = self.tree()
+        x = sorter.scan(self.dir)
+        sorter.apply(x)
+        self.put("Bücher.txt", "in the way")
+        x = sorter.load(x["id"])
+        self.assertEqual([f["file"] for f in sorter.undo(x)["failed"]], ["2025/8_work-and-study/Bücher.txt"])
+        (self.dir / "Bücher.txt").unlink()
+        self.assertEqual(sorter.undo(sorter.load(x["id"])), {"moved": 1, "failed": []})
+        self.assertEqual(self.tree(), before)
+
     def test_never_over_an_existing_file(self):
         self.put("a.txt", WAGE.format(y=2024))
         self.put("2024/1_wages/a.txt", WAGE.format(y=2024) + " anderer Text")
@@ -115,7 +132,7 @@ class ManyYears(Base):
         self.addCleanup(ai.stop)
 
     def wait(self, v):
-        for _ in range(400):
+        for _ in range(3000):
             if not v["job"]["running"]:
                 self.assertFalse(v["job"]["error"])
                 return v
@@ -159,6 +176,158 @@ class ManyYears(Base):
         (self.dir / "b.txt").unlink()                                                     # renamed outside the app: the decision stays
         v = self.wait(server.a_open({"folder": str(self.dir)}))
         self.assertEqual(v["files"][0]["years"], [2024])
+
+    def open_and_read(self, *years):
+        v = self.wait(server.a_open({"folder": str(self.dir)}))
+        return self.wait(server.a_read({"id": v["id"], "years": list(years), "runtime": "claude", "model": "sonnet"}))
+
+    def of(self, v, year):
+        return server.a_case({"id": v["id"], "year": year})["case"]["facts"]
+
+    def test_decisions_survive_a_trip_to_another_year(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.open_and_read(2024, 2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        server.a_fact({"id": c["id"], "fact": {"id": c["facts"][0]["id"], "amount": "39.90", "vendor": "Verlag"}})
+        server.a_fact({"id": c["id"], "fact": {"id": c["facts"][0]["id"], "status": "ok"}})
+        move = lambda y: server.a_assign({"id": v["id"], "files": ["b.txt"], "years": [y], "group": "work"})
+        move(2024)
+        self.assertEqual(self.of(v, 2025), [])
+        there = self.of(v, 2024)
+        self.assertEqual([(f["amount"], f["vendor"], f["status"], "changed" in f["flags"]) for f in there], [("39.90", "Verlag", "new", True)])     # the correction goes along, but is asked again
+        move(2025)
+        self.assertEqual([(f["amount"], f["status"]) for f in self.of(v, 2025)], [("39.90", "ok")])
+        self.assertEqual(self.of(v, 2024), [])
+
+    def test_a_look_that_was_stopped_or_failed_changes_no_decision(self):
+        for n in "ab":
+            self.put(f"{n}.txt", f"Rechnung vom 03.11.2025\nBuch {n}")
+        v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        for f in c["facts"]:
+            server.a_fact({"id": c["id"], "fact": {"id": f["id"], "status": "ok"}})
+        server.a_assign({"id": v["id"], "files": ["a.txt"], "years": [2025], "group": "donations"})
+        def after(**k):
+            sorter.scan(self.dir, **k)
+            server.sync(sorter.load(v["id"]))
+            self.assertEqual(sorted((f["doc"], f["status"]) for f in self.of(v, 2025)), [("a.txt", "ok"), ("b.txt", "ok")])
+            self.assertEqual({r: f["group"] for r, f in sorter.load(v["id"])["files"].items()}["a.txt"], "donations")
+        after(stop=lambda: True)
+        with mock.patch.object(documents, "sha", side_effect=OSError("in use")):
+            after()
+
+    def test_a_correction_without_accepting_it_is_kept_too(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        server.a_fact({"id": c["id"], "fact": {"id": c["facts"][0]["id"], "amount": "39.90"}})
+        c = store.load(c["id"])
+        c["docs"]["b.txt"]["by"] = "another reader"
+        store.save(c)
+        self.wait(server.a_open({"folder": str(self.dir)}))
+        self.assertEqual([f["amount"] for f in self.of(v, 2025)], ["39.90"])
+
+    def test_scans_that_swap_their_names(self):
+        for n, amount in ((1, "10,00"), (2, "20,00"), (3, "30,00")):
+            self.put(f"scan{n}.txt", f"Rechnung vom 03.11.2025\nBuch {amount} EUR")
+        with mock.patch.object(extract, "document", side_effect=lambda p, *a: {**answer(p, *a), "facts": [{"cat": "work_equipment", "amount": float(p.read_text().split("Buch ")[1][:2]), "date": "2025-11-03", "currency": "EUR", "in_text": True}]}):
+            v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        for f in c["facts"]:
+            server.a_fact({"id": c["id"], "fact": {"id": f["id"], "status": "ok", "note": f"seen {f['amount']}"}})
+        (self.dir / "scan1.txt").unlink()                                       # the first one is deleted, the others move up
+        (self.dir / "scan2.txt").rename(self.dir / "scan1.txt")
+        (self.dir / "scan3.txt").rename(self.dir / "scan2.txt")
+        self.wait(server.a_open({"folder": str(self.dir)}))
+        got = sorted((f["doc"], f["amount"], f["status"], f["note"]) for f in self.of(v, 2025))
+        self.assertEqual(got, [("scan1.txt", "20.00", "ok", "seen 20.00"), ("scan1.txt (removed)", "10.00", "new", "seen 10.00"), ("scan2.txt", "30.00", "ok", "seen 30.00")])
+
+    def test_the_ai_finds_a_second_year_in_a_paper(self):
+        self.put("a.txt", "Kontoauszug 2024\nJahresbeitrag 31.12.2024")
+        two = {"facts": [{"cat": "donation", "amount": a, "date": d, "currency": "EUR", "in_text": True} for a, d in ((5.0, "2024-12-31"), (7.0, "2025-01-02"))], "years": [2024, 2025], "group": "donations", "doc_type": "x", "summary": "", "pages": 1, "note": "", "scan": False, "kind": "bank_statement"}
+        with mock.patch.object(extract, "document", return_value=two):
+            v = self.open_and_read(2024, 2025)
+        self.assertEqual([[f["amount"] for f in self.of(v, y)] for y in (2024, 2025)], [["5.00"], ["7.00"]])
+
+    def test_a_choice_holds_for_every_copy(self):
+        for n in ("a.txt", "b.txt"):
+            self.put(n, "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.wait(server.a_open({"folder": str(self.dir)}))
+        self.assertEqual([f["years"] for f in server.a_assign({"id": v["id"], "files": ["a.txt"], "years": [2024]})["files"]], [[2024], [2024]])
+
+    def test_a_folder_that_was_moved_keeps_its_answers(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        server.a_profile({"id": c["id"], "profile": {"status": "single"}})
+        server.a_fact({"id": c["id"], "fact": {"id": c["facts"][0]["id"], "status": "ok"}})
+        old, new = str(self.dir), self.top / "Steuer neu"
+        with self.assertRaises(ValueError):
+            server.a_moved({"old": old, "folder": str(self.top)})                 # still there
+        self.dir.rename(new)
+        self.assertEqual([(r["there"], r["years"]) for r in store.recent()], [(False, [2025])])
+        v = self.wait(server.a_moved({"old": old, "folder": str(new)}))
+        self.assertEqual([(r["there"], r["folder"]) for r in store.recent()], [(True, str(new))])
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        self.assertEqual((c["profile"]["status"], [f["status"] for f in c["facts"]]), ("single", ["ok"]))
+
+    def test_the_second_look_sends_no_names(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        job = {"employer": "Geheim GmbH", "km": 5}
+        server.a_profile({"id": c["id"], "profile": {"status": "married", "A": {"name": "Maxi Geheim", "work": "employed", "jobs": [job]}, "B": {"name": "Evi Geheim"}, "has_children": "yes",
+                                                     "children": [{"id": "k", "name": "Lia Geheim", "study_place": "Geheim"}], "homes": [{"id": "h", "label": "Geheimweg 3", "use": "let"}], "support": [{"id": "s", "name": "Oma Geheim"}]}})
+        sent = []
+        with mock.patch.object(extract, "review", side_effect=lambda rt, m, x: sent.append(str(x)) or {"questions": [], "ideas": []}):
+            server.a_review({"id": c["id"]})
+        self.assertNotIn("geheim", sent[0].lower())
+        for name in ("Maxi", "Evi", "Lia", "Oma"):
+            self.assertNotIn(name, sent[0])
+
+
+class Server(Base):
+    """The page and other programs on this computer."""
+    def setUp(self):
+        super().setUp()
+        self.s = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        self.addCleanup(self.s.server_close)
+        self.addCleanup(self.s.shutdown)
+        self.base = f"http://127.0.0.1:{self.s.server_port}"
+
+    def call(self, path, body=None, **head):
+        q = urllib.request.Request(self.base + path, body, {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in head.items()}})
+        try:
+            with runtimes.LOCAL.open(q, timeout=10) as a:
+                return a.status, a.read(), a.headers
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read(), e.headers
+
+    def test_nothing_without_the_key(self):
+        self.assertEqual(self.call("/api/ping", b"{}")[0], 403)
+        self.assertEqual(self.call("/api/ping", b"{}", X_Key="wrong")[0], 403)
+        self.assertEqual(self.call("/api/ping", b"{}", Cookie=f"sm{self.s.server_port}={server.KEY}")[0], 403)
+        self.assertEqual(self.call("/export.csv?id=abc")[0], 403)
+        self.assertEqual(self.call("/export.csv?id=abc&key=" + server.KEY)[0], 400)        # allowed, but no such case
+        self.assertEqual(self.call("/api/ping", b"{}", X_Key=server.KEY)[0], 200)
+        self.assertEqual(self.call("/api/ping", b"{}", X_Key=server.KEY, Origin="http://127.0.0.1:1")[0], 403)
+        self.assertEqual(self.call("/", None, Host="example.org")[0], 403)
+        code, body, head = self.call("/")
+        self.assertEqual((code, head["Set-Cookie"]), (200, None))                             # a cookie would reach every port of this computer
+        self.assertNotIn(server.KEY.encode(), body)
+
+    def test_an_old_copy_makes_room_after_an_update(self):
+        store.write_json(".", "running", {"port": self.s.server_port, "key": server.KEY})
+        self.assertEqual(server.already(), f"{self.base}/#{server.KEY}")
+        with mock.patch.object(server, "SERVER", {"server": self.s}), mock.patch.object(server, "a_ping", None):
+            busy = mock.patch.dict(server.JOBS, {"x": {"running": True}})
+            old = mock.patch.dict(server.ACTIONS, {"ping": lambda b: {"steuermappe": True}})
+            with old, busy:
+                self.assertEqual(server.already(), f"{self.base}/#{server.KEY}")             # it is reading papers
+            with old, mock.patch.object(self.s, "shutdown", side_effect=lambda f=self.s.shutdown: (f(), self.s.server_close())):
+                self.assertIsNone(server.already())
 
 
 if __name__ == "__main__":

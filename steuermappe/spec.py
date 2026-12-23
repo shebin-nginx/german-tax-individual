@@ -38,6 +38,7 @@ PROVISIONS = {
     "solz4": ("SolzG", "4", "Solidarity surcharge: rate"),
     "inv20": ("InvStG", "20", "Fund exemption"),
     "estdv70": ("EStDV", "70", "Small side income"),
+    "brkg5": ("BRKG", "5", "Trips by own car"),
 }
 
 # key: (provision, kind, lowest, highest, what the law calls it, flags)
@@ -54,6 +55,7 @@ S = {
     "second_home_cap": ("9", "eur", 200, 5000, "maximum per month for the use of the second home (doppelte Haushaltsführung in Germany)", ""),
     "meal_full": ("9", "eur", 10, 100, "Verpflegungspauschale for a day away 24 hours (paragraph 4a no. 1)", ""),
     "meal_short": ("9", "eur", 5, 100, "Verpflegungspauschale for arrival, departure and more than 8 hours (no. 2 and 3)", ""),
+    "km_trip": ("brkg5", "eur", 0.1, 2, "highest Wegstreckenentschädigung in EUR per kilometre driven by car (paragraph 2)", ""),
     "home_day": ("4", "eur", 0, 50, "Tagespauschale per day worked mainly at home (paragraph 5 sentence 1 no. 6c; in 2020 to 2022 no. 6b sentence 4)", "dated"),
     "home_cap": ("4", "eur", 0, 10000, "maximum of the Tagespauschale per year", "dated"),
     "gwg_net": ("6", "eur", 100, 10000, "limit for low-value assets written off at once (paragraph 2 sentence 1)", ""),
@@ -88,6 +90,8 @@ S = {
     "kindergeld": ("66", "kindergeld", 100, 1000, "monthly child benefit by order of birth in the tax year", "dated"),
     "kindergeld_bonus": ("66", "eur", 0, 1000, "one-off Kinderbonus per child in the tax year, 0 if none", "dated"),
     "burden": ("33", "burden", 0, 0, "zumutbare Belastung (paragraph 3): the two income steps and the percentages", ""),
+    "travel_low": ("33", "eur", 0, 10000, "behinderungsbedingte Fahrtkostenpauschale with a degree of 80, or of 70 with mark G (paragraph 2a sentence 3)", ""),
+    "travel_high": ("33", "eur", 0, 20000, "behinderungsbedingte Fahrtkostenpauschale with the marks aG, Bl, TBl or H (paragraph 2a sentence 4)", ""),
     "support_income_free": ("33a", "eur", 100, 5000, "own income of the supported person that does not reduce the maximum (paragraph 1 sentence 5)", ""),
     "training_allow": ("33a", "eur", 500, 10000, "Freibetrag for a child of full age living away for training (paragraph 2)", ""),
     "disability": ("33b", "degrees", 0, 0, "Behinderten-Pauschbetrag by degree of disability (paragraph 3)", ""),
@@ -128,6 +132,7 @@ NAME = {
     "second_home_cap": "Second home for work, most per month",
     "meal_full": "Meals on a work trip, full day (Verpflegungspauschale)",
     "meal_short": "Meals on a work trip, over 8 hours or travel day",
+    "km_trip": "Work trips by own car, per km driven",
     "home_day": "Working from home, per day (Tagespauschale)",
     "home_cap": "Working from home, most per year",
     "gwg_net": "Equipment written off at once, price before VAT up to",
@@ -162,6 +167,8 @@ NAME = {
     "kindergeld": "Child benefit per month (Kindergeld)",
     "kindergeld_bonus": "One-off child bonus",
     "burden": "Medical costs, own share (zumutbare Belastung)",
+    "travel_low": "Trips because of a disability: degree 80, or 70 with mark G",
+    "travel_high": "Trips because of a disability: marks aG, Bl, TBl or H",
     "support_income_free": "Support: income of the relative that does not count",
     "training_allow": "Adult child studying away from home",
     "disability": "Disability allowance (Behinderten-Pauschbetrag)",

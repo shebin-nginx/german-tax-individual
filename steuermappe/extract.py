@@ -6,7 +6,7 @@ from .sorter import GROUPS
 from .catalog import C, OFFICE, cats
 from .engine import child_key
 
-VERSION = "8"
+VERSION = "9"
 KINDS = ["annual_wage_statement", "tax_assessment", "tax_return_copy", "payslip", "german_bank_tax_certificate", "foreign_bank_or_broker_statement", "annual_certificate", "invoice_or_receipt", "bank_statement", "other"]
 CHUNK = 45000
 
@@ -81,17 +81,22 @@ def document(path, rel, runtime, model):
         r = documents.read(path, w)
         if runtime == "ollama" and r["images"] and len(r["text"].strip()) < 40:
             raise ValueError("Scan without readable text. A local model cannot see images; use Claude or Codex for this file.")
-        use_img = r["images"] if runtime != "ollama" else []
-        if not use_img and not r["text"].strip():
+        use_img, text = (r["images"], r["typed"]) if runtime != "ollama" else ([], r["text"])       # scanned pages go along as pictures, typed ones as text
+        if not use_img and not text.strip():
             raise ValueError("No text found in this file")
+        if runtime == "ollama" and r["images"] and text == r["typed"]:
+            r["note"] = f"{r['note']} The scanned pages were not read. Install Tesseract, or use Claude or Codex.".strip()
         out = {"kind": "", "doc_type": "", "summary": "", "facts": [], "years": [], "group": "", "period_from": "", "period_to": ""}
-        parts = [""] if use_img else chunks(r["text"])
+        parts = chunks(text) if text.strip() else [""]
         for n, part in enumerate(parts, 1):
             head = f"File name: {rel}\n"
             if len(parts) > 1:
                 head += f"Part {n} of {len(parts)} of this document.\n"
-            body = "" if use_img else f"<document>\n{part}\n</document>"
-            a = runtimes.ask(runtime, model, system(C), head + body, schema(C), w, use_img)
+            pics = use_img if n == 1 else []
+            if part and pics:
+                head += "Its scanned pages are pictures, the other pages are the text below.\n"
+            body = f"<document>\n{part}\n</document>" if part else ""
+            a = runtimes.ask(runtime, model, system(C), head + body, schema(C), w, pics)
             out["kind"] = out["kind"] or str(a.get("kind") or "other")
             out["doc_type"] = out["doc_type"] or str(a.get("doc_type", ""))
             out["summary"] = (out["summary"] + " " + str(a.get("summary", ""))).strip()
@@ -127,7 +132,8 @@ def who(name, profile):
 
 
 def to_facts(res, rel, sha, year, profile, years=()):
-    """years: the tax years of the paper. If there are several, every amount goes only to the year of its date."""
+    """years: the tax years of the paper. If there are several, every amount goes only to the year of its date; without a date
+    it is shown in each of them, and with a date outside of them in the last one."""
     out, mine = [], cats(rulebook.get(year))
     # a certificate's total contains its share gains; split them here, in code
     gains = sum(x["amount"] for x in res["facts"] if x["cat"] == "cap_stock_gain")
@@ -143,10 +149,10 @@ def to_facts(res, rel, sha, year, profile, years=()):
             f["cat"] = "cap_income"
             if not f["amount"]:
                 continue
-        cat = f["cat"]
-        if cat not in mine or (len(years) > 1 and f.get("date") and f["date"][:4] != str(year)):
+        cat, own = f["cat"], int((f.get("date") or "0")[:4])
+        if cat not in mine or len(years) > 1 and own and year != (own if own in years else max(years)):
             continue
-        flags = []
+        flags = ["which_year"] if len(years) > 1 and not own else []
         if not f["in_text"]:
             flags.append("amount")            # amount not found in the machine-read text
         if f.get("date") and f["date"][:4] != str(year):
@@ -164,14 +170,19 @@ def to_facts(res, rel, sha, year, profile, years=()):
     return out
 
 
+def decided(f):
+    """A person accepted it, left it out or corrected it."""
+    return f["status"] != "new" or f.get("edited") or f.get("person_set") or f.get("ref_set")
+
+
 def keep_decisions(old, new, changed):
     """After a second reading: carry over what the person decided. Nothing decided is ever dropped silently."""
-    left = [f for f in old if f["status"] != "new" or f.get("person_set") or f.get("ref_set")]
+    left = [f for f in old if decided(f)]
     for f in new:
         m = next((o for o in left if o.get("orig") == f["orig"]), None)
         if m:
             left.remove(m)
-            f.update({k: m[k] for k in ("cat", "amount", "currency", "person", "person_set", "date", "vendor", "note", "ref", "ref_set", "years", "de_tax", "status", "flags") if k in m})
+            f.update({k: m[k] for k in ("cat", "amount", "currency", "person", "person_set", "date", "vendor", "note", "ref", "ref_set", "years", "de_tax", "status", "flags", "edited") if k in m})
     for o in left:
         if o["status"] == "new":
             continue
@@ -244,9 +255,9 @@ def sort_one(path, rel, runtime, model):
     """Ask only for the year and the drawer. Cheap: the first pages are enough."""
     with tempfile.TemporaryDirectory(prefix="steuermappe-") as w:
         r = documents.read(path, w)
-        img = r["images"][:3] if runtime != "ollama" else []
-        if not img and not r["text"].strip():
+        img, text = (r["images"][:3], r["typed"]) if runtime != "ollama" else ([], r["text"])
+        if not img and not text.strip():
             raise ValueError("No text found in this file")
-        a = runtimes.ask(runtime, model, SORT, f"File name and folder: {rel}\n" + ("" if img else f"<document>\n{r['text'][:8000]}\n</document>"), SORT_SCHEMA, w, img)
+        a = runtimes.ask(runtime, model, SORT, f"File name and folder: {rel}\n" + (f"<document>\n{text[:8000]}\n</document>" if text.strip() else ""), SORT_SCHEMA, w, img)
     ys = sorted({int(y) for y in a.get("years") or [] if str(y).isdigit()})
     return {"years": ys, "group": a["group"] if a.get("tax_paper", True) else "none", "why": str(a.get("why") or "")[:160]}

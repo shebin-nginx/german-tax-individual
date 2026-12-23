@@ -91,6 +91,12 @@
    "u": "https://web.archive.org/web/20211009140614/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://web.archive.org/web/20210513223955/https://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": "5",
    "q": "oder berufliche Tätigkeit ausschließlich in der häuslichen Wohnung ausübt und keine außerhalb der häuslichen Wohnung belegene Betätigungsstätte aufsucht, für seine gesamte betriebliche und berufliche Betätigung einen Betrag von 5 Euro abziehen, höchstens 600 Euro im Wirtschafts- oder Kalenderjahr;",
@@ -333,6 +339,18 @@
     ]
    },
    "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
+   "u": "https://web.archive.org/web/20211009140614/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_low": {
+   "v": 900,
+   "q": "nach Satz 2 Nummer 1 beträgt die Pauschale 900 Euro",
+   "u": "https://web.archive.org/web/20211009140614/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_high": {
+   "v": 4500,
+   "q": "nach Satz 2 Nummer 2 beträgt die Pauschale 4 500 Euro",
    "u": "https://web.archive.org/web/20211009140614/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },

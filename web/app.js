@@ -15,8 +15,11 @@ function h(tag, props, ...kids) {
 }
 const eur = v => Number(v).toLocaleString("en-IE", { style: "currency", currency: "EUR" });
 function toast(t) { const x = $("#toast"); x.textContent = t; x.className = "show"; clearTimeout(x.t); x.t = setTimeout(() => x.className = "", 4500); }
+if (location.hash.length > 20) { localStorage.setItem("key", location.hash.slice(1)); history.replaceState(null, "", "/"); }
+const KEY = () => localStorage.getItem("key") || "", post = (name, body) => fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY() }, body: JSON.stringify(body || {}) });
 async function api(name, body) {
-  const r = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const r = await post(name, body);
+  if (r.status === 403) $("#app").replaceChildren(h("div", { class: "start" }, title("Start Steuermappe again", "This page belongs to a copy of the app that is no longer running. Everything is saved. Starting the app opens a new page.")));
   const j = await r.json().catch(() => ({ error: "The app did not answer. Start Steuermappe again." }));
   if (!r.ok) { toast(j.error); throw new Error(j.error); }
   return j;
@@ -54,6 +57,7 @@ function removeRow(list, n) { return btn("Remove", () => { list.splice(n, 1); to
 const couple = () => P().status === "married";
 const people = () => couple() ? ["A", "B"] : ["A"];
 const abroadSpouse = () => P().status === "abroad";
+const MARKS = [["G", "G: walking is hard"], ["aG", "aG: can hardly walk"], ["H", "H, Bl, TBl, or care grade 4 or 5"]];
 const pname = w => (P()[w] || {}).name || (w === "A" ? "You" : "Spouse");
 
 /* ---- pages ---- */
@@ -104,11 +108,18 @@ function family() {
   return [title("Family", "Names are used to match papers to people. Tax IDs and bank details are not needed here."),
     S.case.carried ? h("div", { class: "note row between" }, h("p", {}, `These answers were copied from ${S.case.carried}. Check what was different in ${S.case.year}: jobs, address, children.`), btn("Checked", () => { p.seen = true; touch(true); }, "mini")) : null,
     card("Household", grid(field(p, "status", `Status in ${S.case.year}`, { redraw: true, options: [["married", "Married, both living in Germany or the EU"], ["abroad", "Married, spouse lives outside the EU and EEA"], ["single", "Single"], ["separated", "Separated all year"], ["divorced", "Divorced"], ["widowed", "Widowed"]] }),
-      field(p, "state", "Federal state on 31 December", { options: STATES }), !couple() && p.status ? field(p, "single_parent", "Single parent, no other adult in the home", { type: "check" }) : null)),
+      field(p, "state", "Federal state on 31 December", { options: STATES }), p.status === "widowed" ? num(p, "spouse_died", "Year your spouse died") : null, !couple() && p.status ? field(p, "single_parent", "Single parent, no other adult in the home", { type: "check" }) : null)),
     abroadSpouse() ? h("p", { class: "note" }, "With a spouse outside the EU and EEA the law allows only a single return for you (§ 26, § 1a). Money you send for the household there can count: add your spouse under Money sent to relatives. Children there still give you the child allowance.") : null,
-    people().map(w => card(w === "A" ? "You" : "Your spouse", grid(field(p[w], "name", "First and last name"), field(p[w], "birth_year", "Year of birth", { type: "number" }), field(p[w], "work", "Work", { redraw: true, options: [["employed", "Employed"], ["self", "Self-employed"], ["both", "Both"], ["none", "No work"]] }),
-      field(p[w], "tax_class", "Tax class", { options: ["1", "2", "3", "4", "4F", "5", "6"].map(x => [x, x === "4F" ? "4 with factor" : x]) }), num(p[w], "gdb", "Degree of disability", { max: 100 }), num(p[w], "care_level", "Care level of a relative you nurse unpaid", { max: 5 }), field(p[w], "church", "Pays church tax", { type: "check" })))),
+    people().map(w => card(w === "A" ? "You" : "Your spouse", [grid(field(p[w], "name", "First and last name"), field(p[w], "birth_year", "Year of birth", { type: "number" }), field(p[w], "work", "Work", { redraw: true, options: [["employed", "Employed"], ["self", "Self-employed"], ["both", "Both"], ["none", "No work"]] }),
+      field(p[w], "tax_class", "Tax class", { options: ["1", "2", "3", "4", "4F", "5", "6"].map(x => [x, x === "4F" ? "4 with factor" : x]) }), field(p[w], "church", "Pays church tax", { type: "check" })), pensionCare(w, p[w])])),
     btn("Next: jobs", () => go("jobs"), "main")];
+}
+const PC = ["gdb", "mark", "care_level", "pension_from", "pension_free", "wage_pension_from", "wage_pension_months"];
+function pensionCare(w, q) {
+  const open = PC.some(k => q[k]) || S.case.year - (q.birth_year || S.case.year) >= 60 || S.case.facts.some(f => ["pension_income", "wage_pension"].includes(f.cat) && f.person === w && f.status !== "no");
+  return h("details", { class: "mt", open }, h("summary", {}, "Pension, disability, care"), grid(num(q, "pension_from", "Year the pension started"), num(q, "pension_free", "Tax-free part of the pension, EUR (Rentenfreibetrag)"),
+    num(q, "wage_pension_from", "Year an employer or civil service pension started"), num(q, "wage_pension_months", "Months it was paid this year", { max: 12, ph: "12" }),
+    num(q, "gdb", "Degree of disability", { max: 100 }), field(q, "mark", "Mark in the disability card (Merkzeichen)", { options: MARKS }), num(q, "care_level", "Care grade of a relative you nurse unpaid", { max: 5 })));
 }
 function jobs() {
   const p = P();
@@ -116,10 +127,10 @@ function jobs() {
     people().map(w => { const q = p[w] ??= {}; q.jobs ??= []; q.second_home ??= {};
       if (q.work === "none") return card(pname(w), h("p", { class: "mute" }, "No work this year."));
       return [card(pname(w), q.jobs.map((j, n) => h("div", { style: "padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)" }, h("div", { class: "row between" }, h("h3", {}, j.employer || `Job ${n + 1}`), removeRow(q.jobs, n)),
-        grid(field(j, "employer", "Employer"), field(j, "city", "Workplace (city)"), num(j, "km", "One way, shortest road, km"), num(j, "office_days", "Days travelled to work", { max: 366 }), num(j, "home_days", "Home-office days", { max: 366 }), num(j, "ticket", "Public transport cost, EUR per year"), field(j, "car", "By own or company car", { type: "check" }), field(j, "parallel", "At the same time as another job", { type: "check" })))),
+        grid(field(j, "employer", "Employer"), field(j, "mini", "Mini-job, taxed by the employer", { type: "check", redraw: true }), j.mini ? h("p", { class: "small mute" }, "Nothing to enter: its pay and its costs are not part of the tax return.") : [field(j, "city", "Workplace (city)"), num(j, "km", "One way, shortest road, km"), num(j, "office_days", "Days travelled to work", { max: 366 }), num(j, "home_days", "Home-office days", { max: 366 }), num(j, "ticket", "Public transport cost, EUR per year"), field(j, "car", "By own or company car", { type: "check" }), field(j, "parallel", "At the same time as another job", { type: "check" })]))),
         btn("Add a job", () => { q.jobs.push({}); touch(true); })),
       card(`${pname(w)}: business trips and second home`, h("p", { class: "small mute" }, "Trips in Germany. Do not count days your employer already paid a meal allowance for."),
-        grid(num(q, "trip_days_8h", "Days away over 8 hours"), num(q, "trip_days_travel", "Travel days with overnight stay"), num(q, "trip_days_24h", "Full days away (24 h)"), field(q.second_home, "active", "Second home near the workplace", { type: "check", redraw: true }),
+        grid(num(q, "trip_days_8h", "Days away over 8 hours"), num(q, "trip_days_travel", "Travel days with overnight stay"), num(q, "trip_days_24h", "Full days away (24 h)"), num(q, "trip_km", "Km driven with your own car, not refunded"), field(q.second_home, "active", "Second home near the workplace", { type: "check", redraw: true }),
           q.second_home.active ? [num(q.second_home, "months", "Months", { max: 12 }), num(q.second_home, "km", "Km between the two homes"), num(q.second_home, "trips", "Trips home by road or rail", { max: 52 })] : null))]; }),
     btn("Next: children", () => go("children"), "main")];
 }
@@ -127,14 +138,15 @@ function children() {
   const p = P(); p.children ??= [];
   return [title("Children", "Up to 18, or up to 25 while in school, training or university."),
     card(null, grid(field(p, "has_children", "Do you have children?", { redraw: true, options: [["yes", "Yes"], ["no", "No"]] }))),
-    p.has_children === "yes" || p.children.length ? [p.children.map((c, n) => { c.id ??= uid(); const age = S.case.year - Number(String(c.birth || "").slice(0, 4)); const abroad = (c.country || "DE").toUpperCase() !== "DE";
-      return card(c.name || `Child ${n + 1}`, grid(field(c, "name", "First name"), field(c, "birth", "Date of birth", { type: "date", redraw: true }), num(c, "months", "Months entitled to child benefit", { max: 12, ph: "12" }), field(c, "country", "Lives in", { ph: COUNTRY, redraw: true }),
-        abroad ? field(c, "factor", "Country group (Ländergruppe)", { options: GROUPS }) : null, field(c, "share", "Your share of the child allowance", { options: [["1", "Full"], ["0.5", "Half"]], def: couple() || abroadSpouse() ? "1" : "0.5" }), num(c, "gdb", "Degree of disability", { max: 100 }),
+    p.has_children === "yes" || p.children.length ? [p.children.map((c, n) => { c.id ??= uid(); if (c.education === true) c.education = "yes"; const age = S.case.year - Number(String(c.birth || "").slice(0, 4)); const abroad = (c.country || "DE").toUpperCase() !== "DE";
+      return card(c.name || `Child ${n + 1}`, grid(field(c, "name", "First name"), field(c, "birth", "Date of birth", { type: "date", redraw: true }), num(c, "months", "Months that count for child benefit or allowance", { max: 12, ph: "from the date of birth" }), field(c, "country", "Lives in", { ph: COUNTRY, redraw: true }),
+        abroad ? field(c, "factor", "Country group (Ländergruppe)", { options: GROUPS }) : null, field(c, "share", "Your share of the child allowance", { options: [["1", "Full"], ["0.5", "Half"]], def: couple() || abroadSpouse() || p.status === "widowed" ? "1" : "0.5" }), num(c, "gdb", "Degree of disability", { max: 100 }), field(c, "mark", "Mark in the disability card (Merkzeichen)", { options: MARKS }),
         age <= 14 ? field(c, "childcare", "Paid childcare?", { options: [["yes", "Yes"], ["no", "No"]] }) : null,
-        age >= 18 ? [field(c, "education", "In school, training or university", { type: "check", redraw: true }), c.education ? [field(c, "study_place", "School or university, and city"), num(c, "fees", "Fees and room per year, EUR"), field(c, "away", "Lives away from home for it", { type: "check", redraw: true }), c.away ? num(c, "away_months", "Months away", { max: 12, ph: "12" }) : null] : null] : null,
+        age >= 18 ? [field(c, "education", "In school, training or university", { redraw: true, options: [["yes", "Yes"], ["no", "No"]] }), c.education === "yes" ? [field(c, "study_place", "School or university, and city"), num(c, "fees", "Fees and room per year, EUR"), field(c, "away", "Lives away from home for it", { type: "check", redraw: true }), c.away ? num(c, "away_months", "Months away", { max: 12, ph: "12" }) : null] : null] : null,
         field(c, "benefit", "Right to German child benefit (Kindergeld)", { redraw: true, options: [["yes", "Yes"], ["no", "No"]], def: c.no_kindergeld || abroad && !EEA.includes((c.country || "").toUpperCase()) ? "no" : "yes" }), field(c, "tax_id", "Tax ID is at hand", { type: "check" })),
         abroad && !EEA.includes((c.country || "").toUpperCase()) ? h("p", { class: "small mute mt" }, "Children living outside the EU and EEA give no German child benefit (§ 63(1)), so the allowance lowers your income tax directly. If the other parent does not pay tax in Germany, you get the full allowance (§ 32(6)). It shrinks by country group.") : null,
-        age >= 18 && c.education ? h("p", { class: "small mute mt" }, "University tuition and rent are not deductible for parents. What counts: the allowance for living away, the child allowance, and the child's own return. After a first degree or training, a child who works more than 20 hours a week usually no longer counts (§ 32(4)).") : null, h("div", { class: "mt" }, removeRow(p.children, n))); }),
+        age >= 18 && c.education === "no" ? h("p", { class: "small mute mt" }, "Over 18 and not in training, a child still counts in a few cases: up to 21 while registered as looking for work, up to 25 in a voluntary year or between school and training, and without a limit if a disability from before the 25th birthday keeps it from supporting itself. Then enter the months.") : null,
+        age >= 18 && c.education === "yes" ? h("p", { class: "small mute mt" }, "University tuition and rent are not deductible for parents. What counts: the allowance for living away, the child allowance, and the child's own return. After a first degree or training, a child who works more than 20 hours a week usually no longer counts (§ 32(4)).") : null, h("div", { class: "mt" }, removeRow(p.children, n))); }),
     btn("Add a child", () => { p.children.push({ id: uid() }); touch(true); })] : null, h("div", { class: "mt" }, btn("Next: homes", () => go("homes"), "main"))];
 }
 function homes() {
@@ -144,7 +156,7 @@ function homes() {
       own ? [couple() ? field(x, "owner", "Owner", { options: [["joint", "Both"], ["A", pname("A")], ["B", pname("B")]] }) : null] : null,
       x.use === "let" ? [field(x, "bought", "Purchase date", { type: "date" }), num(x, "price", "Price incl. notary, tax, agent"), num(x, "land_pct", "Land share, %", { max: 100 }), num(x, "built", "Year built"), num(x, "market_pct", "Your rent as % of local rent", { ph: "100" })] : null),
       x.use === "own" ? h("p", { class: "small mute mt" }, "Loan interest and repairs of your own home do not count. Labour cost of tradespeople and energy renovation do.") : x.use === "rented" ? h("p", { class: "small mute mt" }, "Rent does not count, but your yearly service charge statement usually does.") : null, h("div", { class: "mt" }, removeRow(p.homes, n))); }),
-    p.homes.some(x => x.use === "own") ? card("Energy renovation", grid(field(p, "energy_year", "Which claim year is this?", { options: [["1", "First year (7%)"], ["2", "Second year (7%)"], ["3", "Third year (6%)"]] }))) : null,
+    p.homes.some(x => x.use === "own") && cat.topics.some(q => q.id === "energy") ? card("Energy renovation", grid(field(p, "energy_year", "Which claim year is this?", { options: [["1", "First year (7%)"], ["2", "Second year (7%)"], ["3", "Third year (6%)"]] }))) : null,
     btn("Add a home", () => { p.homes.push({ id: uid() }); touch(true); }), " ", btn("Next: money questions", () => go("topics"), "main")];
 }
 function topics() {
@@ -163,14 +175,14 @@ function support() {
     btn("Add a person", () => { p.support.push({ id: uid() }); touch(true); })];
 }
 
-const FLAG = { amount: ["Amount not found in the file text, compare with the paper", "bad"], year: ["Dated in another year", "bad"], currency: ["Not in EUR, convert first", "bad"], unsure: ["Reader was unsure", "bad"], person: ["Whose is it?", ""], duplicate: ["Same amount in another paper, probably the same payment", "bad"], labour: ["Bank line includes material: enter only the labour cost from the invoice", "bad"], payslip: ["Monthly payslip: use the annual wage statement instead", "bad"], in_total: ["A yearly certificate for this exists too", "bad"], changed: ["The paper changed or is gone, check again", "bad"], overlap: ["Overlaps in time with another wage certificate. Same job? Then leave this one out", "bad"] };
+const FLAG = { amount: ["Amount not found in the file text, compare with the paper", "bad"], year: ["Dated in another year", "bad"], currency: ["Not in EUR, convert first", "bad"], unsure: ["Reader was unsure", "bad"], person: ["Whose is it?", ""], duplicate: ["Same amount in another paper, probably the same payment", "bad"], labour: ["Bank line includes material: enter only the labour cost from the invoice", "bad"], payslip: ["Monthly payslip: use the annual wage statement instead", "bad"], in_total: ["A yearly certificate for this exists too", "bad"], changed: ["The paper changed, was moved to another year or is gone: check again", "bad"], which_year: ["The paper covers several years: accept this only in the year it was paid", "bad"], overlap: ["Overlaps in time with another wage certificate. Same job? Then leave this one out", "bad"] };
 function catSelect(v, on) {
   const g = {}; for (const [k, c] of Object.entries(cat.cats)) (g[c.group] ??= []).push([k, c.label]);
   return h("select", { "aria-label": "Category", onchange: e => on(e.target.value) }, Object.entries(g).map(([n, l]) => h("optgroup", { label: n }, l.map(([k, t]) => { const o = h("option", { value: k }, t); o.selected = k === v; return o; }))));
 }
 function whoSelect(v, on) {
   const o = [["A", pname("A")], ...(couple() ? [["B", pname("B")], ["joint", "Both"]] : []), ...(P().children || []).map((c, n) => [`child:${c.id || n}`, c.name || `Child ${n + 1}`])];
-  if (!o.some(x => x[0] === v)) o.push([v, "Not assigned"]);
+  if (!o.some(x => x[0] === v)) o.push([v, v === "B" ? `${pname("B")} (not in this return)` : "Not assigned"]);
   return h("select", { "aria-label": "Person", onchange: e => on(e.target.value) }, o.map(([k, t]) => { const x = h("option", { value: k }, t); x.selected = k === v; return x; }));
 }
 function refSelect(f, on) {
@@ -216,7 +228,7 @@ function result() {
     S.office.length ? card("Compared with your tax assessment", h("p", { class: "small mute" }, "A tax assessment (Einkommensteuerbescheid) for this year is in your folder. These are its figures next to this calculation."), h("table", {}, h("tr", {}, ["", "Tax office", "This app", "Difference"].map(t => h("th", { class: t ? "n" : "" }, t))), S.office.map(o => h("tr", {}, h("td", {}, o.label), h("td", { class: "n" }, eur(o.office)), h("td", { class: "n" }, eur(o.app)), h("td", { class: "n " + (Math.abs(o.diff) < 1 ? "pos" : "neg") }, Math.abs(o.diff) < 1 ? "same" : eur(o.diff)))))) : null,
     r.warnings.length ? card("Not covered, or check this", h("ul", {}, r.warnings.map(w => h("li", {}, w)))) : null,
     h("details", { class: "card" }, h("summary", {}, "If you want to file later"), h("h3", { class: "mt" }, "Is a return compulsory, and by when?"), d.why.length ? h("ul", {}, d.why.map(w => h("li", {}, w))) : h("p", {}, "Nothing entered so far makes a return compulsory. The tax office can still ask for one."), d.maybe.length ? [h("p", {}, `These answers could make it compulsory, with ${d.compulsory_due} as the due date:`), h("ul", {}, d.maybe.map(w => h("li", {}, w)))] : null, d.compulsory && d.days_left < 0 ? h("p", { class: "neg" }, "This date has passed. File as soon as you can: a late fee (Verspätungszuschlag) can grow each month.") : null, h("p", {}, d.compulsory ? `Due ${d.due}. With a tax adviser or Lohnsteuerhilfeverein: ${d.with_adviser}.` : `A voluntary return must reach the tax office by ${d.due}.`), !d.year_over ? h("p", { class: "neg" }, "This tax year is not over yet. Figures are provisional.") : null, h("h3", { class: "mt" }, "How to file"), h("ol", {}, h("li", {}, "In Mein ELSTER, start the income tax return for this year and turn on Belegabruf. Wage, insurance and pension data then arrive by themselves."), h("li", {}, "Compare them with the entry sheet below and type in the rest."), h("li", {}, "Let ELSTER check and calculate. If its result is far from this estimate, find out why before sending."), h("li", {}, "Send it yourself. Keep receipts; the tax office asks if it wants them."))),
-    card("Entry sheet", h("div", { class: "row" }, h("a", { class: "btn main", href: `/export.html?id=${id()}`, target: "_blank", style: "text-decoration:none" }, "Open entry sheet to print"), h("a", { class: "btn", href: `/export.csv?id=${id()}`, style: "text-decoration:none" }, "Download as table (CSV)")), guideRows ? h("div", { class: "scroll" }, h("table", {}, h("tr", {}, ["Form", "Person", "Field", "Value", "Proof"].map(t => h("th", t === "Value" ? { class: "n" } : {}, t))), guideRows.map(g => h("tr", {}, h("td", {}, g.form), h("td", {}, g.person), h("td", {}, g.field, g.note ? h("div", { class: "small mute" }, g.note) : null), h("td", { class: "n" }, g.value), h("td", { class: "small mute" }, g.proof))))) : h("p", { class: "mute" }, "Loading"))];
+    card("Entry sheet", h("div", { class: "row" }, h("a", { class: "btn main", href: `/export.html?id=${id()}&key=${KEY()}`, target: "_blank", style: "text-decoration:none" }, "Open entry sheet to print"), h("a", { class: "btn", href: `/export.csv?id=${id()}&key=${KEY()}`, style: "text-decoration:none" }, "Download as table (CSV)")), guideRows ? h("div", { class: "scroll" }, h("table", {}, h("tr", {}, ["Form", "Person", "Field", "Value", "Proof"].map(t => h("th", t === "Value" ? { class: "n" } : {}, t))), guideRows.map(g => h("tr", {}, h("td", {}, g.form), h("td", {}, g.person), h("td", {}, g.field, g.note ? h("div", { class: "small mute" }, g.note) : null), h("td", { class: "n" }, g.value), h("td", { class: "small mute" }, g.proof))))) : h("p", { class: "mute" }, "Loading"))];
 }
 
 /* ---- start screen ---- */
@@ -224,11 +236,12 @@ async function start() {
   boot = await api("start"); page = "start";
   let folder = "";
   const inp = h("input", { placeholder: boot.place === "PC" ? "C:\\Users\\you\\Documents\\Tax" : "/Users/you/Documents/Tax", oninput: e => folder = e.target.value, "aria-label": "Folder" });
-  const open = async f => { if (!f) return toast("Choose a folder first"); ticked = null; S = null; F = null; setF(await api("open", { folder: f })); page = "folder"; draw(); };
+  const open = async (f, old) => { if (!f) return toast("Choose a folder first"); ticked = null; S = null; F = null; setF(await api(old ? "moved" : "open", { folder: f, old })); page = "folder"; draw(); };
+  const pick = async old => { const r = await api("pick"); if (r.folder) { inp.value = folder = r.folder; await open(folder, old); } else if (r.manual) old && folder ? await open(folder, old) : toast("Type or paste the path of the folder above" + (old ? ", then press the button again" : "")); };
   $("#app").replaceChildren(h("div", { class: "start" }, title("Steuermappe", "Choose the folder with your tax papers. It can hold one year or many, sorted or not. The app sorts them by year, reads the years you tick, asks what is missing and estimates your tax."),
-    card("Your papers", h("label", {}, "Folder with PDFs, photos, Excel or Word files"), h("div", { class: "row", style: "flex-wrap:nowrap" }, inp, btn("Choose", async () => { const r = await api("pick"); if (r.folder) { inp.value = folder = r.folder; await open(folder); } else if (r.manual) toast("Type or paste the path of the folder"); })),
+    card("Your papers", h("label", {}, "Folder with PDFs, photos, Excel or Word files"), h("div", { class: "row", style: "flex-wrap:nowrap" }, inp, btn("Choose", () => pick())),
       h("div", { class: "mt" }, btn("Open", () => open(folder), "main"))),
-    boot.recent.length ? card("Continue", h("ul", { class: "list" }, boot.recent.map(r => h("li", {}, h("div", {}, h("div", {}, r.folder), h("div", { class: "small mute" }, r.there ? r.years.join(", ") : "This folder is no longer there")), r.there ? btn("Open", () => open(r.folder), "mini") : null)))) : null,
-    h("p", { class: "small mute" }, `Nothing is moved unless you say so. Answers stay on this ${boot.place}. Tax rules: ${Math.min(...boot.years)} to ${Math.max(...boot.years)}. `, btn("Show the tax rules", () => rulesPage(), "mini"), boot.app ? [" ", btn("Quit", quit, "mini")] : null), h("p", { class: "small mute" }, "This is a calculation aid, not tax advice.")));
+    boot.recent.length ? card("Continue", h("ul", { class: "list" }, boot.recent.map(r => h("li", {}, h("div", {}, h("div", {}, r.folder), h("div", { class: "small mute" }, `${r.years.join(", ")}${r.there ? "" : ". This folder is no longer there"}`)), r.there ? btn("Open", () => open(r.folder), "mini") : btn("Choose where it is now", () => pick(r.folder), "mini"))))) : null,
+    h("p", { class: "small mute" }, `Nothing is moved unless you say so. Answers stay on this ${boot.place}. ${boot.years.length ? `Tax rules: ${Math.min(...boot.years)} to ${Math.max(...boot.years)}.` : "No tax rules were found. Please install the app again."} `, btn("Show the tax rules", () => rulesPage(), "mini"), boot.app ? [" ", btn("Quit", quit, "mini")] : null), h("p", { class: "small mute" }, "This is a calculation aid, not tax advice.")));
 }
-if (location.pathname === "/") { start(); setInterval(() => fetch("/api/ping", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {}), 60000); }
+if (location.pathname === "/") { start(); setInterval(() => post("ping").catch(() => {}), 60000); }

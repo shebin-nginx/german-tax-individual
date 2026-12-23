@@ -213,8 +213,9 @@ def check(r):
         raise BadRules("values missing: " + ", ".join(missing[:6]))
     for k in S:
         value(k, r["values"][k]["v"])
-    for x in r.get("extra") or []:
-        extra(x)
+    ids = [extra(x)["id"] for x in r.get("extra") or []]
+    if len(set(ids)) < len(ids):
+        raise BadRules("a new rule is listed twice")
     for k in ("due", "adviser", "voluntary"):
         dt.date.fromisoformat(r["dates"][k])
     dt.date.fromisoformat(r["checked"][:10])
@@ -231,9 +232,13 @@ class Rules:
         self.checked = r["checked"][:10]
         self.not_covered = r.get("not_covered") or []
         self.pending = r.get("pending") or []
-        # until the year is over parliament can still change its rules, also backwards
-        self.final = self.checked > f"{self.year}-12-31" and not any(x.get("status") == "law" for x in self.pending)
-        self.early = self.checked < f"{self.year}-01-01" <= dt.date.today().isoformat()       # looked up before the year began
+        # until the year is over parliament can still change its rules, also backwards: only a text read later proves them
+        self.open = ("a law that was passed is not in the official text yet." if any(x.get("status") == "law" for x in self.pending) else
+                     f"the law text was read before {self.year} was over." if (r.get("text_read") or self.checked) <= f"{self.year}-12-31" else
+                     "some amounts could not be proven." if any(e["s"] == "unproven" for e in r["values"].values()) else "")
+        self.final = not self.open
+        # checked before the year began, or before it was over: time to look again
+        self.early = any(self.checked < f"{y}-01-01" <= dt.date.today().isoformat() for y in (self.year, self.year + 1))
         self.id = hashlib.sha256(json.dumps([r["values"], r.get("extra"), r["dates"]], sort_keys=True).encode()).hexdigest()[:12]
 
     def __getitem__(self, k):

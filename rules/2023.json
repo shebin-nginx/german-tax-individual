@@ -91,6 +91,12 @@
    "u": "https://web.archive.org/web/20231219162530/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
+  "km_trip": {
+   "v": 0.3,
+   "q": "beträgt die Wegstreckenentschädigung 30 Cent je Kilometer zurückgelegter Strecke",
+   "u": "https://www.gesetze-im-internet.de/brkg_2005/__5.html",
+   "s": "read"
+  },
   "home_day": {
    "v": "6",
    "q": "kann für die gesamte betriebliche und berufliche Betätigung ein Betrag von 6 Euro (Tagespauschale), höchstens 1 260 Euro im Wirtschafts- oder Kalenderjahr, abgezogen werden.",
@@ -333,6 +339,18 @@
     ]
    },
    "q": "bei einem Gesamtbetrag der Einkünfte bis 15 340 EUR über 15 340 EUR bis 51 130 EUR über 51 130 EUR 1. bei Steuerpflichtigen, die keine Kinder haben und bei denen die Einkommensteuer a) nach § 32a Absat",
+   "u": "https://web.archive.org/web/20231219162530/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_low": {
+   "v": 900,
+   "q": "nach Satz 2 Nummer 1 beträgt die Pauschale 900 Euro",
+   "u": "https://web.archive.org/web/20231219162530/https://www.gesetze-im-internet.de/estg/EStG.pdf",
+   "s": "read"
+  },
+  "travel_high": {
+   "v": 4500,
+   "q": "nach Satz 2 Nummer 2 beträgt die Pauschale 4 500 Euro",
    "u": "https://web.archive.org/web/20231219162530/https://www.gesetze-im-internet.de/estg/EStG.pdf",
    "s": "read"
   },
@@ -638,7 +656,8 @@
    },
    "q": "",
    "u": "https://www.gesetze-im-internet.de/estg/__22.html",
-   "s": "table"
+   "s": "table",
+   "n": "82.5 % for pensions that started in 2023, before 83 %. Changed in March 2024 for all of 2023 (BGBl. 2024 I no. 108)."
   },
   "civil_pension": {
    "v": {
@@ -915,7 +934,8 @@
    },
    "q": "",
    "u": "https://www.gesetze-im-internet.de/estg/__19.html",
-   "s": "table"
+   "s": "table",
+   "n": "14 % (at most 1,050 EUR, extra 315 EUR) for pensions that started in 2023, before 13.6 % (1,020 EUR, 306 EUR). Changed in March 2024 for all of 2023 (BGBl. 2024 I no. 108)."
   },
   "age_relief": {
    "v": {
@@ -1138,7 +1158,8 @@
    },
    "q": "",
    "u": "https://www.gesetze-im-internet.de/estg/__24a.html",
-   "s": "table"
+   "s": "table",
+   "n": "14 % (at most 665 EUR) for people who turned 64 in 2022, before 13.6 % (646 EUR). Changed in March 2024 for all of 2023 (BGBl. 2024 I no. 108)."
   },
   "soli_free": {
    "v": "17543",
@@ -1165,7 +1186,16 @@
   "voluntary": "2027-12-31"
  },
  "extra": [],
- "changes": [],
+ "changes": [
+  {
+   "title": "People who retired in 2023",
+   "what": "82.5 % of the state pension is taxable, before 83 %. The tax-free part of employer pensions and the relief for older people are a little higher too. The law was changed in March 2024 and counts for all of 2023.",
+   "law": "§ 22 no. 1, § 19(2), § 24a",
+   "q": "",
+   "u": "https://www.recht.bund.de/bgbl/1/2024/108/regelungstext.pdf?__blob=publicationFile",
+   "effect": "other"
+  }
+ ],
  "not_covered": [],
  "pending": [
   {

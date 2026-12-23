@@ -36,6 +36,11 @@ class CountedOnce(unittest.TestCase):
         S.mark_duplicates(both)
         self.assertEqual(sum(D(i["amount"]) for i in S.usable(both, False)), 960)
 
+    def test_two_children_cost_the_same(self):
+        x = [f("childcare", 320, f"k{n}.pdf", "2025-05-01", person=f"child:{n}") for n in "ab"]
+        S.mark_duplicates(x)
+        self.assertEqual(len(S.usable(x, False)), 2)
+
     def test_standing_order_in_one_statement_counts_every_month(self):
         x = [f("support", 300, "bank.csv", f"2025-{m:02}-03", "bank_statement") for m in range(1, 7)]
         S.mark_duplicates(x)

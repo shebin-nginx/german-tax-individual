@@ -40,19 +40,25 @@ def rows(year, pr, facts, res):
     out, C = [], cats(rulebook.get(year))
     R = lambda form, person, field, value, proof="", note="": out.append({"form": form, "person": person, "field": field, "value": str(value), "proof": proof, "note": note})
     pn = lambda k: person_name(pr, k)
-    people = ("A", "B") if E.married(pr) else ("A",)
+    people, facts, p = ("A", "B") if E.married(pr) else ("A",), E.mine(pr, facts), rulebook.get(year)
     R("Hauptvordruck", "", "Family status", pr.get("status", ""))
     if E.married(pr):
         R("Hauptvordruck", "", "Assessment", "Einzelveranlagung" if res.get("better") == "separate" else "Zusammenveranlagung", "", "better option in this estimate")
     for w in people:
         q = pr.get(w) or {}
         for j in q.get("jobs") or []:
+            if j.get("mini"):
+                continue
             e = j.get("employer") or "Employer"
             R("Anlage N", pn(w), f"{e}: days travelled to work", j.get("office_days") or 0, "", f"{j.get('km') or 0} km one way" + (", by car" if j.get("car") else ""))
             if E.d(j.get("home_days")):
                 R("Anlage N", pn(w), f"{e}: home-office days (Tagespauschale)", j["home_days"])
         if E.d(q.get("pension_free")) or q.get("pension_from"):
             R("Anlage R", pn(w), "Pension started in / fixed tax-free amount", f"{q.get('pension_from') or '?'} / {q.get('pension_free') or '?'}")
+        if E.d(q.get("trip_km")):
+            R("Anlage N", pn(w), "Business trips by own car, km driven", q["trip_km"], "", f"{p['km_trip']} EUR per km")
+        if E.i(q.get("gdb")) or E.mark(q):
+            R("Anlage Außergewöhnliche Belastungen", pn(w), "Degree of disability / mark", f"{E.i(q.get('gdb')) or '?'} / {E.mark(q) or 'none'}", "disability card or notice")
         meal = res["work"].get(w, {}).get("parts", {}).get("Meal allowance on business trips")
         if meal:
             R("Anlage N", pn(w), "Meal allowances (Verpflegungspauschalen)", meal, "", "domestic rates; other rates abroad")
@@ -70,22 +76,22 @@ def rows(year, pr, facts, res):
         if x["costs"].get("Depreciation"):
             R("Anlage V", "", f"Depreciation (AfA) {x['label']}", x["costs"]["Depreciation"], "purchase contract")
     for n, c in enumerate(pr.get("children") or []):
-        R("Anlage Kind", pn(E.child_key(c, n)), "Born / months entitled to child benefit", f"{c.get('birth', '')} / {E.child_months(c)}")
-        if c.get("education"):
+        R("Anlage Kind", pn(E.child_key(c, n)), "Born / months entitled to child benefit", f"{c.get('birth', '')} / {E.child_months(c, year)}")
+        if E.studying(c):
             R("Anlage Kind", pn(E.child_key(c, n)), "In education at", c.get("study_place") or "?", "", "lives away from home" if c.get("away") else "lives at home")
     return out
 
 
 def basis(year):
     r = rulebook.get(year)
-    return f"Tax rules for {year}, checked on {r.checked}." + ("" if r.final else f" The rules can still change: they were checked before {year} was over.")
+    return f"Tax rules for {year}, checked on {r.checked}." + (f" They can still change: {r.open}" if r.open else "")
 
 
 def to_csv(rs):
     b = io.StringIO()
     w = csv.writer(b, delimiter=";")
     w.writerow(["Form", "Person", "Field", "Value", "Proof", "Note"])
-    safe = lambda v: "'" + v if v[:1] in "=+-@\t" and not v.replace("-", "", 1).replace(".", "", 1).isdigit() else v
+    safe = lambda v: "'" + v if v[:1] in tuple("=+-@\t") and not v.replace("-", "", 1).replace(".", "", 1).isdigit() else v
     for r in rs:
         w.writerow([safe(str(r[k])) for k in ("form", "person", "field", "value", "proof", "note")])
     return "\ufeff" + b.getvalue()

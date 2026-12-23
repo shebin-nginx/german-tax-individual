@@ -12,6 +12,12 @@ class Page(unittest.TestCase):
         self.assertGreater(len(names), 30)
         self.assertEqual([n for n, c in names.items() if c > 1], [])
 
+    def test_every_mark_the_program_sets_has_words_on_the_page(self):
+        code = "".join((WEB.parent / "steuermappe" / f"{n}.py").read_text("utf8") for n in ("server", "extract"))
+        used = set(re.findall(r'flags(?:(?:"\])?\.append\(| = \[|"\], )"(\w+)"', code))
+        known = set(re.findall(r"(\w+): \[", re.search(r"const FLAG = \{(.*)\};", (WEB / "app.js").read_text("utf8"))[1]))
+        self.assertTrue({"which_year", "changed", "labour"} <= used <= known, used - known)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,13 +4,13 @@ The site only shows the law in force today. So the text that belongs to a year i
 (law/<year>.json.gz) and the next year is compared with it.
 Only public files are read, slowly, and kept for some hours. Nothing about the user is sent.
 """
-import datetime as dt, gzip, hashlib, html, io, json, re, ssl, sys, threading, time, urllib.request, zipfile
+import datetime as dt, gzip, hashlib, html, io, json, re, ssl, sys, threading, time, urllib.request, zipfile, zlib
 from pathlib import Path
 from . import store
 
 SITE = "https://www.gesetze-im-internet.de"
-LAWS = {"EStG": "estg", "SolzG": "solzg_1995", "InvStG": "invstg_2018", "EStDV": "estdv_1955"}
-KEEP = {"SolzG": ("3", "4"), "InvStG": ("20",), "EStDV": ("70",)}      # of the other laws only these paragraphs matter
+LAWS = {"EStG": "estg", "SolzG": "solzg_1995", "InvStG": "invstg_2018", "EStDV": "estdv_1955", "BRKG": "brkg_2005"}
+KEEP = {"SolzG": ("3", "4"), "InvStG": ("20",), "EStDV": ("70",), "BRKG": ("5",)}      # of the other laws only these paragraphs matter
 _last, _lock = {}, threading.Lock()
 
 
@@ -26,11 +26,15 @@ def _context():
         return ssl.create_default_context()
 
 
+def whole(raw):
+    return zipfile.is_zipfile(io.BytesIO(raw))
+
+
 def fetch(url, hours=12):
-    """Bytes of a public file. At most one request per second, kept for some hours."""
+    """Bytes of a public zip file. At most one request per second, kept for some hours."""
     f = store.ROOT / "law" / "cache" / hashlib.sha256(url.encode()).hexdigest()[:24]
     try:
-        if time.time() - f.stat().st_mtime < hours * 3600:
+        if time.time() - f.stat().st_mtime < hours * 3600 and whole(f.read_bytes()):
             return f.read_bytes()
     except OSError:
         pass
@@ -43,6 +47,8 @@ def fetch(url, hours=12):
             raw = r.read(20_000_000)
     except OSError as e:                          # URLError is an OSError
         raise NoText(f"{host} did not answer ({getattr(e, 'code', '') or getattr(e, 'reason', e)})")
+    if not whole(raw):
+        raise NoText("the download is not a law file or was cut off")
     f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     f.write_bytes(raw)
     return raw
@@ -56,15 +62,17 @@ def plain(t):
     return re.sub(r"\s*\n\s*", "\n", re.sub(r"[ \t\r\f]+", " ", t)).strip()
 
 
-def parse(raw):
-    """{"pars": {"32a": text}, "state": …, "coming": [{"date", "what"}]} from the official XML download"""
+def xml(raw):
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            i = next(i for i in z.infolist() if i.filename.endswith(".xml") and i.file_size < 60_000_000)
-            s = z.read(i).decode("utf8")
-    except (zipfile.BadZipFile, StopIteration, UnicodeDecodeError):
+            return z.read(next(i for i in z.infolist() if i.filename.endswith(".xml") and i.file_size < 60_000_000)).decode("utf8")
+    except (zipfile.BadZipFile, zlib.error, StopIteration, UnicodeDecodeError):
         raise NoText("the download is not a law file")
-    pars = {}
+
+
+def parse(raw):
+    """{"pars": {"32a": text}, "state": …, "coming": [{"date", "what"}]} from the official XML download"""
+    s, pars = xml(raw), {}
     for n in re.findall(r"(?s)<norm .*?</norm>", s):
         e, t = re.search(r"<enbez>§ (\w+)</enbez>", n), re.search(r"(?s)<text .*?</text>", n)
         if e and t:
@@ -94,6 +102,10 @@ def today():
     if len(out["laws"]["EStG"]["pars"]) < 150:
         raise NoText("the income tax act could not be read completely")
     return out
+
+
+def everything(book):
+    return "\n".join(t for x in book["laws"].values() for t in x["pars"].values())
 
 
 def url(law, par):
@@ -188,20 +200,16 @@ def pension_cap(year):
 
 
 def _all(u):
-    with zipfile.ZipFile(io.BytesIO(_zip(fetch(u, 24 * 30)))) as z:
-        return plain(z.read(next(n for n in z.namelist() if n.endswith(".xml"))).decode("utf8"))
-
-
-def _zip(raw):
-    if raw[:2] != b"PK":
-        raise NoText("the download is not a law file")
-    return raw
+    return plain(xml(fetch(u, 24 * 30)))
 
 
 # ---- is a quote, and a number, really in the text? -------------------------
+_same = {ord(c): "*" for c in "·•⋅"} | {ord(c): "-" for c in "–−"} | {ord(c): None for c in "\"'„“”’‚‘.|" + "".join(filter(str.isspace, map(chr, range(0x3001))))}
+
+
 def squash(t):
-    t = re.sub(r"[·•*⋅]", "*", t.lower()).replace("–", "-").replace("−", "-")
-    return re.sub(r"[\s\"'„“”’‚‘.|]", "", t)
+    """Without spaces, quotation marks and dots, so that two prints of one sentence are equal."""
+    return t.lower().translate(_same)
 
 
 def has_quote(quote, t):

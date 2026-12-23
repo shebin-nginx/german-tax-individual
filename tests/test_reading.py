@@ -27,16 +27,47 @@ class Reading(unittest.TestCase):
             self.assertEqual(ok, ["sub/a.txt"])
             self.assertEqual({s["file"] for s in sk}, {"b.zip", "empty.pdf", "l.txt"})
 
-    def test_a_short_pdf_keeps_its_text(self):
+    def test_typed_pages_are_text_and_scanned_pages_are_pictures(self):
         with tempfile.TemporaryDirectory() as t:
-            (Path(t) / "a.pdf").write_bytes(papers.pdf("Rechnung", "1.840,50 EUR"))
-            for seen in ("", "x", "1.840,50 EUR Rechnung"):                 # OCR missing, useless or as good
-                with mock.patch.object(D, "ocr", return_value=seen):
-                    r = D.read(Path(t) / "a.pdf", t)
-                self.assertIn("1.840,50", r["text"])
-                self.assertEqual(r["images"], ["page-01.png"])
-            with mock.patch.object(D, "ocr", return_value="a long page that only a scan has, with 77,10 EUR and much more"):
-                self.assertIn("77,10", D.read(Path(t) / "a.pdf", t)["text"])
+            t = Path(t)
+            (t / "short.pdf").write_bytes(papers.pdf("Rechnung", "1.840,50 EUR"))
+            (t / "mixed.pdf").write_bytes(papers.pages(["Lohnsteuerbescheinigung 2025", "Bruttoarbeitslohn 50.000,00"], None, ["Seite drei"], None))
+            with mock.patch.object(D, "ocr", side_effect=lambda w, imgs: " ".join(imgs) + " 77,10"):
+                r = D.read(t / "short.pdf", t)
+                self.assertEqual((r["images"], "1.840,50" in r["text"]), ([], True))           # little text is not a scan
+                r = D.read(t / "mixed.pdf", t)
+            self.assertEqual((r["images"], r["pages"]), (["page-02.png", "page-04.png"], 4))
+            for word in ("50.000,00", "Seite drei"):
+                self.assertIn(word, r["typed"])
+            self.assertIn("77,10", r["text"])
+            self.assertNotIn("77,10", r["typed"])
+
+    def test_the_ai_gets_the_text_and_the_pictures(self):
+        asked = []
+
+        def ask(rt, model, system, prompt, schema, w, images=(), *a):
+            asked.append((prompt, list(images)))
+            return {"kind": "other", "facts": [], "years": [2025], "group": "wages"}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(D, "ocr", return_value=""), mock.patch.object(X.runtimes, "ask", side_effect=ask):
+            p = Path(t) / "mixed.pdf"
+            p.write_bytes(papers.pages(["Lohnsteuerbescheinigung 2025", "Bruttoarbeitslohn 50.000,00"], None))
+            X.document(p, "mixed.pdf", "claude", "sonnet")
+            X.sort_one(p, "mixed.pdf", "claude", "sonnet")
+            for prompt, images in asked:
+                self.assertIn("50.000,00", prompt)
+                self.assertEqual(images, ["page-02.png"])
+            note = X.document(p, "mixed.pdf", "ollama", "x")["note"]                      # a local model sees no pictures: say so
+            self.assertEqual(asked[-1][1], [])
+            self.assertIn("scanned pages were not read", note)
+
+    def test_a_mail_or_web_page_without_its_code(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.html"
+            p.write_text("<html><style>p{x}</style><script>var a='9,99'</script><p>Rechnung vom<br>03.11.2025</p><td>49,90&nbsp;&euro;</td>" + "<" * 200000, "utf8")
+            got = D.text_of(p)
+            self.assertIn("03.11.2025", got)
+            self.assertIn("49,90\u00a0€", got)
+            self.assertNotIn("9,99", got)
 
     def test_person_matching_never_guesses(self):
         pr = {"status": "married", "A": {"name": "Max Muster"}, "B": {"name": "Eva Muster"}, "children": [{"name": "Lia"}]}
@@ -48,6 +79,13 @@ class Reading(unittest.TestCase):
         r = {"facts": [{"cat": "wage_gross", "amount": 5.0, "date": "2024-12-31", "currency": "INR", "confidence": "low", "in_text": False}]}
         f = X.to_facts(r, "a.pdf", "f" * 64, 2025, {"status": "married"})[0]
         self.assertEqual(set(f["flags"]), {"amount", "year", "currency", "unsure", "person"})
+
+    def test_a_paper_of_several_years(self):
+        fact = lambda d: {"cat": "donation", "amount": 5.0, "date": d, "currency": "EUR", "in_text": True}
+        r = {"facts": [fact("2024-02-01"), fact("2025-02-01"), fact("2026-01-05"), fact("")]}
+        got = {y: [(f["date"], f["flags"]) for f in X.to_facts(r, "a.pdf", "f" * 64, y, {}, [2024, 2025])] for y in (2024, 2025)}
+        self.assertEqual(got[2024], [("2024-02-01", []), ("", ["which_year"])])
+        self.assertEqual(got[2025], [("2025-02-01", []), ("2026-01-05", ["year"]), ("", ["which_year"])])        # nothing is lost
 
     def test_family_entered_after_the_scan(self):
         r = {"facts": [{"cat": "wage_gross", "amount": 5.0, "date": "2025-12-31", "currency": "EUR", "person_name": "Eva Muster", "in_text": True},

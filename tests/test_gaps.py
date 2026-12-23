@@ -27,6 +27,37 @@ class Gaps(unittest.TestCase):
         self.assertIn("d_foreign_broker", ids(t(foreign_broker="yes"), german))  # German papers do not prove it
         self.assertNotIn("d_foreign_broker", ids(t(foreign_broker="yes"), german + [fx("cap_income", "ib.pdf", de_tax="no")]))
 
+    def test_who_pays_health_insurance_without_an_employer_is_asked(self):
+        must = lambda pr, facts: {m["id"] for m in G.missing(2025, pr, facts, True) if m["level"] == "must"}
+        self.assertIn("t_health", must({"A": {"work": "self"}}, [fx("self_profit")]))
+        self.assertNotIn("t_health", must({"A": {"work": "employed"}}, [fx("wage_gross"), fx("health_ee", kind="annual_wage_statement")]))
+
+    def test_nothing_that_changes_the_tax_is_left_empty_without_a_question(self):
+        self.assertIn("dhm_A", ids({"A": {"work": "employed", "second_home": {"active": True}}}, []))
+        self.assertIn("church_A", ids({}, [fx("wage_church")]))
+        self.assertNotIn("church_A", ids({"A": {"church": True}}, [fx("wage_church")]))
+        two = {"status": "married", "A": {"tax_class": "3"}, "B": {}}
+        got = ids(two, [fx("wage_gross"), fx("wage_gross", person="B")])
+        self.assertTrue("class_B" in got and "class_A" not in got)
+        self.assertTrue({"vfrom_A"} <= ids({}, [fx("wage_pension")]))
+        self.assertIn("vmonths_A", ids({"A": {"wage_pension_from": "2025"}}, [fx("wage_pension")]))
+        self.assertIn("died", ids({"status": "widowed"}, []))
+        self.assertIn("other", ids({"status": "divorced"}, [fx("wage_tax", person="B")]))
+        kid = lambda **k: {"has_children": "yes", "children": [{"name": "K", "birth": "2004-05-01", **k}]}
+        self.assertIn("edu_0", ids(kid(), []))
+        self.assertNotIn("edu_0", ids(kid(education="no"), []))
+        self.assertIn("old_0", ids(kid(birth="1995-01-01", months="12"), []))
+
+    def test_a_mini_job_needs_no_wage_statement(self):
+        got = ids({"A": {"work": "employed", "jobs": [{"id": "1", "mini": True}]}}, [])
+        self.assertFalse([k for k in got if k.startswith(("lstb_", "km_", "ho_"))])
+
+    def test_equipment_of_an_earlier_year(self):
+        old = [fx("work_equipment", id="9", vendor="Laptop", years="3", amount="1800.00", date="2023-10-01")]
+        got = lambda year, facts=(): any(m["id"] == "spread_9" for m in G.missing(year, {}, list(facts), True, old))
+        self.assertTrue(got(2024) and got(2026))
+        self.assertFalse(got(2027) or got(2025, [{**old[0], "id": "10", "amount": "1800"}]))
+
     def test_unclear_money_is_asked_about(self):
         got = ids({}, [fx("transfer_unclear"), fx("flight_unclear")])
         self.assertTrue({"transfer_unclear", "flight_unclear"} <= got)

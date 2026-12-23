@@ -8,6 +8,7 @@ from pathlib import Path
 from .documents import WINDOWS, run, tool
 
 OLLAMA = "http://127.0.0.1:11434"
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))         # this computer is never asked through a proxy
 
 
 class RuntimeFailed(Exception):
@@ -16,7 +17,7 @@ class RuntimeFailed(Exception):
 
 def ollama_models():
     try:
-        with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=2) as r:
+        with LOCAL.open(OLLAMA + "/api/tags", timeout=2) as r:
             return [m["name"] for m in json.load(r)["models"]]
     except Exception:
         return []
@@ -142,7 +143,7 @@ def ollama(model, system, prompt, schema, timeout):
     body = json.dumps({"model": model, "stream": False, "format": schema, "options": {"temperature": 0, "num_ctx": 16384},
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"}), timeout=timeout) as r:
+        with LOCAL.open(urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"}), timeout=timeout) as r:
             return loose_json(json.load(r)["message"]["content"])
     except (OSError, KeyError) as e:
         raise RuntimeFailed(f"Ollama: {e}")

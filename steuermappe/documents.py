@@ -1,5 +1,5 @@
 """Turn files in the chosen folder into text and page images, locally."""
-import hashlib, html, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
+import hashlib, html, html.parser, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -33,14 +33,17 @@ def listing(folder):
     """(readable files, skipped files with the reason). Nothing is skipped silently."""
     root = Path(folder).resolve()
     ok, skipped = [], []
-    for base, dirs, files in os.walk(root, followlinks=False):
+    closed = lambda e: skipped.append({"file": Path(e.filename).relative_to(root).as_posix(), "why": "this folder could not be opened"})
+    for base, dirs, files in os.walk(root, onerror=closed, followlinks=False):
         dirs[:] = sorted(x for x in dirs if not x.startswith("."))
         for n in sorted(files):
             if n.startswith(".") or n.startswith("~$"):
                 continue
             p = Path(base) / n
             rel = p.relative_to(root).as_posix()     # "/" inside the app on every system
-            if p.is_symlink():
+            if any("\ud800" <= ch <= "\udfff" for ch in rel):
+                skipped.append({"file": rel.encode("utf8", "replace").decode(), "why": "the name has characters this system cannot read. Rename the file"})
+            elif p.is_symlink():
                 skipped.append({"file": rel, "why": "link to another place"})
             elif p.suffix.lower() not in KNOWN:
                 skipped.append({"file": rel, "why": "old Word file: save it as PDF or .docx" if p.suffix.lower() == ".doc" else "unpack it first" if p.suffix.lower() in (".zip", ".rar", ".7z") else f"file type {p.suffix or 'unknown'} is not supported"})
@@ -126,8 +129,17 @@ def layout(page):
     return "\n".join(out)
 
 
-def pdf(path, workdir=None, first=MAX_PAGES, dpi=130):
-    """-> texts of all pages; with a workdir also pictures of the first pages, when the text is only a scan"""
+def bare(page, text):
+    """A page whose content is a picture: scanned, or text that cannot be copied out. Not a page that is empty or just short."""
+    import pypdfium2.raw as c
+    if len(text.strip()) >= 60:
+        return False
+    kinds = [o.type for o in page.get_objects(max_depth=2)]
+    return any(k != c.FPDF_PAGEOBJ_TEXT for k in kinds) or bool(kinds) and not text.strip()
+
+
+def pdf(path, workdir=None, dpi=130):
+    """-> (text of every page, names of the pictures, number of scanned pages). With a workdir, scanned pages are drawn as pictures."""
     import pypdfium2 as pdfium
     with PDF:
         try:
@@ -135,34 +147,57 @@ def pdf(path, workdir=None, first=MAX_PAGES, dpi=130):
         except pdfium.PdfiumError as e:
             raise ValueError("PDF is password-protected. Save a copy without the password." if "assword" in str(e) else "PDF could not be opened")
         try:
-            texts = []
-            for i in range(len(doc)):
-                texts.append(layout(doc[i]))
-            imgs = []
-            if workdir and len("".join(texts).strip()) < 60 * len(texts):
-                for i in range(min(first, len(doc))):
-                    name = f"page-{i + 1:02d}.png"
-                    im = doc[i].render(scale=dpi / 72).to_pil()
-                    im.thumbnail((2400, 2400))
-                    im.save(Path(workdir) / name)
-                    imgs.append(name)
-            return texts, imgs
+            texts = [layout(doc[i]) for i in range(len(doc))]
+            scans, imgs = [i for i, t in enumerate(texts) if bare(doc[i], t)] if workdir else [], []
+            for i in scans[:MAX_PAGES]:
+                im = doc[i].render(scale=dpi / 72).to_pil()
+                im.thumbnail((2400, 2400))
+                imgs.append(f"page-{i + 1:02d}.png")
+                im.save(Path(workdir) / imgs[-1])
+            return texts, imgs, len(scans)
         finally:
             doc.close()
 
 
-def picture(path, out, size=2200):
+def picture(path, workdir, size=2200):
+    """-> (names of the pictures, number of pages): one for a photo, one for every page of a TIFF"""
     from PIL import Image, ImageOps
-    if Path(path).suffix.lower() in (".heic", ".heif"):
+    ext, out = Path(path).suffix.lower(), []
+    if ext in (".heic", ".heif"):
         import pi_heif
         pi_heif.register_heif_opener()
     try:
         with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")
-            im.thumbnail((size, size))
-            im.save(out, quality=88)
+            n = getattr(im, "n_frames", 1) if ext in (".tif", ".tiff") else 1
+            for k in range(min(n, MAX_PAGES)):
+                if n > 1:
+                    im.seek(k)
+                p = ImageOps.exif_transpose(im).convert("RGB")
+                p.thumbnail((size, size))
+                out.append(f"page-{k + 1:02d}.jpg")
+                p.save(Path(workdir) / out[-1], quality=88)
+            return out, n
     except Exception:
         raise ValueError("Image could not be opened")
+
+
+class HTML(html.parser.HTMLParser):
+    """The text of a web page or mail, without scripts."""
+    def __init__(self):
+        super().__init__()
+        self.out, self.off = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        self.off += tag in ("script", "style")
+        self.out.append("\n" if tag == "br" else " ")
+
+    def handle_endtag(self, tag):
+        self.off = max(0, self.off - (tag in ("script", "style")))
+        self.out.append("\n" if re.fullmatch(r"p|div|tr|li|h\d", tag) else " ")
+
+    def handle_data(self, data):
+        if not self.off:
+            self.out.append(data)
 
 
 def word(path):
@@ -173,16 +208,18 @@ def word(path):
             if z.getinfo(name).file_size > 100 * 1024 * 1024:
                 raise ValueError("document is too large when unpacked")
             t = z.read(name).decode("utf8", "replace")
-        t = re.sub(r"<(w:tab|text:tab)\b[^>]*>|</w:tc>|</table:table-cell>", "\t", t)
-        return html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(w:p|text:p|text:h)>|<w:br\b[^>]*>", "\n", t)))
+        t = re.sub(r"<(w:tab|text:tab)\b[^<>]*>|</w:tc>|</table:table-cell>", "\t", t)
+        return html.unescape(re.sub(r"<[^<>]+>", "", re.sub(r"</(w:p|text:p|text:h)>|<w:br\b[^<>]*>", "\n", t)))
     raw = Path(path).read_bytes()
     if ext == ".rtf":
         t = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]).decode("cp1252", "replace"), raw.decode("latin-1"))
         t = re.sub(r"\\u(-?\d+) ?\??", lambda m: chr(int(m[1]) % 65536), t)
         t = re.sub(r"\{\\\*?\\?(fonttbl|colortbl|stylesheet|info|pict)[^{}]*(\{[^{}]*\}[^{}]*)*\}", "", t)
         return re.sub(r"\\[a-z]+-?\d* ?|[{}]", "", re.sub(r"\\(par|line|row)\b ?", "\n", re.sub(r"\\(tab|cell)\b ?", "\t", t)))
-    t = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", plain(raw))
-    return html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d)>", "\n", t)))
+    t = HTML()
+    t.feed(plain(raw))
+    t.close()
+    return "".join(t.out)
 
 
 def plain(raw):
@@ -205,21 +242,19 @@ def text_of(path):
 
 
 def read(path, workdir):
-    """-> {"text": str, "images": [file names in workdir], "pages": int, "note": str}"""
+    """-> {"text": all that is known of the text, "typed": without the scanned pages, "images": [file names in workdir], "pages": int, "note": str}"""
     path, workdir = Path(path), Path(workdir)
     ext = path.suffix.lower()
     if ext == ".pdf":
-        texts, imgs = pdf(path, workdir)
-        own = "\n".join(f"[page {n}]\n{p}" for n, p in enumerate(texts, 1) if p.strip() or not imgs)
-        if not imgs:
-            return {"text": own, "images": [], "pages": len(texts), "note": ""}
-        seen, size = ocr(workdir, imgs), lambda t: sum(c.isalnum() for c in t)
-        note = f"Only the first {MAX_PAGES} of {len(texts)} scanned pages were read. Split the file." if len(texts) > MAX_PAGES else ""
-        return {"text": own if size(own) * 2 >= size(seen) else seen, "images": imgs, "pages": len(texts), "note": note}   # a short PDF is not a scan
-    if ext in IMAGES:
-        picture(path, workdir / "page.jpg")
-        return {"text": ocr(workdir, ["page.jpg"]), "images": ["page.jpg"], "pages": 1, "note": ""}
-    return {"text": text_of(path), "images": [], "pages": 1, "note": ""}
+        texts, imgs, scans = pdf(path, workdir)
+        pages, typed = len(texts), "\n".join(f"[page {n}]\n{p}" for n, p in enumerate(texts, 1) if p.strip() or not imgs)
+    elif ext in IMAGES:
+        imgs, pages = picture(path, workdir)
+        scans, typed = pages, ""
+    else:
+        imgs, pages, scans, typed = [], 1, 0, text_of(path)
+    note = f"Only the first {MAX_PAGES} of {scans} scanned pages were read. Split the file." if scans > MAX_PAGES else ""
+    return {"text": "\n".join(t for t in (typed, ocr(workdir, imgs) if imgs else "") if t), "typed": typed, "images": imgs, "pages": pages, "note": note}
 
 
 def ocr(workdir, imgs):
@@ -230,9 +265,9 @@ def ocr(workdir, imgs):
     langs = run([t, "--list-langs"]).stdout.decode("utf8", "replace")
     lang = "deu+eng" if "deu" in langs else "eng"
     out = []
-    for n, i in enumerate(imgs, 1):
+    for i in imgs:
         try:
-            out.append(f"[page {n}]\n" + run([t, str(Path(workdir) / i), "-", "-l", lang], 60).stdout.decode("utf8", "replace"))
+            out.append(f"[page {int(re.search(r'[0-9]+', i)[0])}]\n" + run([t, str(Path(workdir) / i), "-", "-l", lang], 60).stdout.decode("utf8", "replace"))
         except subprocess.TimeoutExpired:
             pass
     return "\n".join(out)

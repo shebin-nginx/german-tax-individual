@@ -21,8 +21,8 @@ def certificates():
 def selftest(folder):
     """Used by smoke.py: can this build open every kind of file?"""
     import json, pathlib, tempfile
-    from steuermappe import documents
-    out = {}
+    from steuermappe import documents, lawtext, rulebook
+    out = {"rules": rulebook.years(), "law": [p.name for p in lawtext.dirs()[0].glob("*.gz")]}
     with tempfile.TemporaryDirectory() as w:
         for p in sorted(pathlib.Path(folder).iterdir()):
             try:

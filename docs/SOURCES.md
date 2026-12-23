@@ -26,6 +26,8 @@ Not printed in the law and therefore calculated:
 - The share of pension contributions that counts, 2018 to 2022: 76 % in 2013 plus 2 points a year (§ 10(3) EStG).
 - Single parents, 2020 and 2021: 1,908 EUR plus 2,100 EUR (§ 24b(2) EStG).
 
+From another law: 0.30 EUR per km for business trips in your own car, § 5(2) BRKG ([copy of 2018-08-12](https://web.archive.org/web/20180812090700/http://www.gesetze-im-internet.de/brkg_2005/__5.html), [copy of 2021-05-13](https://web.archive.org/web/20210513223955/https://www.gesetze-im-internet.de/brkg_2005/__5.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/brkg_2005/__5.html)).
+
 ## Laws under way on 2026-12-22
 - [Annual Tax Act 2026, Bundesrat paper 693/26](https://dserver.bundestag.de/brd/2026/0693-26.pdf): passed, not published in the gazette yet.
 - [Income tax reform 2027](https://www.bundestag.de/dokumente/textarchiv/2026/kw41-de-einkommensteuerreform-1217520): not passed. 2027 is

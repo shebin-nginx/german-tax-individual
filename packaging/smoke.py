@@ -20,6 +20,7 @@ def main(program):
         subprocess.run([program, "--selftest", str(kinds)], env=env, timeout=120, check=True)
         r = json.loads((kinds / "result.json").read_text("utf8"))
         print(r)
+        assert set(range(2018, 2028)) <= set(r["rules"]) and r["law"], r
         assert "1.840,50" in r["a.pdf"]["text"] and r["b.heic"]["images"] == 1 and "49,90" in r["c.docx"]["text"], r
 
         (papers / "scan1.pdf").write_bytes(pdf("Ausdruck der elektronischen Lohnsteuerbescheinigung f\u00fcr 2024", "Arbeitnehmer: Max Beispiel", "3. Bruttoarbeitslohn 50.000,00"))
@@ -33,11 +34,11 @@ def main(program):
                 time.sleep(0.25)
             x = json.loads(run.read_text("utf8"))
             base = f"http://127.0.0.1:{x['port']}"
-            o = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
-            assert b"Steuermappe" in o.open(f"{base}/?key={x['key']}", timeout=30).read()
+            o = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            assert b"Steuermappe" in o.open(base, timeout=30).read()
 
             def api(name, **b):
-                q = urllib.request.Request(f"{base}/api/{name}", json.dumps(b).encode(), {"Content-Type": "application/json", "Origin": base})
+                q = urllib.request.Request(f"{base}/api/{name}", json.dumps(b).encode(), {"Content-Type": "application/json", "Origin": base, "X-Key": x["key"]})
                 return json.load(o.open(q, timeout=60))
             s = api("start")
             print("years", s["years"], "app", s["app"], [(r["id"], r["ready"]) for r in s["runtimes"]])
