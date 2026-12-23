@@ -93,22 +93,40 @@ class Rules(unittest.TestCase):
         r = E.assess(2025, {}, [f("wage_gross", 80000), f("craftsman", 10000), f("household", 1000)])
         self.assertEqual(rec(r, "credit"), -1400)
 
-    def test_support_abroad_country_group_and_late_start(self):
-        pr = {"support": [{"id": "s1", "name": "Mum", "factor": "0.25", "months": 12}]}
-        w = f("wage_gross", 80000)
-        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-01-10")])
-        self.assertEqual(rec(r, "support_0"), -3024)
-        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-07-10")])
-        self.assertEqual(rec(r, "support_0"), -1512)
-        pr["support"][0]["all_year"] = True
-        r = E.assess(2025, pr, [w, f("support", 5000, ref="s1", date="2025-07-10")])
-        self.assertEqual(rec(r, "support_0"), -3024)
-        self.assertTrue(any("first payment" in x for x in r["warnings"]))
+    def support(self, year, people, sent, **k):
+        """What counts for each person when the money in sent {date: amount} goes to the first one."""
+        people = [{"id": f"s{n}", **x} for n, x in enumerate(people)]
+        r = E.assess(year, {"status": "abroad", "support": people, **k}, [f("wage_gross", 90000)] + [f("support", a, ref="s0", date=d) for d, a in sent.items()])
+        return [-(rec(r, f"support_{n}") or 0) for n in range(len(people))], " ".join(r["warnings"])
+
+    def test_support_like_the_finance_ministry(self):
+        """The examples of its letter of 15 October 2025 (IV C 3 - S 2285/00031/001/024)."""
+        parent, spouse = {"relation": "parent"}, {"relation": "spouse"}
+        go = lambda people, sent: self.support(2025, people, sent)[0]
+        self.assertEqual(go([{**spouse, "heads": 4}, {**parent, "with": "s0"}, {"relation": "other", "with": "s0"}], {"2025-01-10": 6000}), [1500, 1500, 0])      # 2
+        self.assertEqual(go([parent], {f"2025-{m:02}-01": 800 for m in range(6, 13)}), [5600])                                                                 # 5
+        self.assertEqual(go([parent], {"2025-12-05": 3000}), [1008])                                                                                           # 6
+        self.assertEqual(go([spouse], {"2025-07-05": 5000}), [5000])                                                                                           # 7
+        self.assertEqual(go([{**parent, "factor": "0.75"}], {"2025-02-05": 1200, "2025-11-05": 2000}), [3200])                                                 # 8
+        self.assertEqual(go([parent], {"2025-07-05": 7000}), [6048])                                                                                           # 9
+        self.assertEqual(go([parent], {f"2025-{m:02}-05": 3000 for m in (2, 6, 8, 11)}), [11088])                                                              # 10
+        both = [{**parent, "factor": "0.75", "own_income": 1000}, {**parent, "factor": "0.75", "own_income": 1158, "with": "s0"}]
+        self.assertEqual(sum(go(both, {"2025-04-03": 750, "2025-09-06": 750})), 1500)                                                                          # 12
+        self.assertEqual(sum(go(both, {"2025-04-03": 30000})), 12692)                                                                                          # 12, the maximum
+
+    def test_support_before_the_first_payment(self):
+        mum = {"name": "Mum", "relation": "parent", "factor": "0.25"}
+        self.assertEqual(self.support(2025, [mum], {"2025-07-10": 5000})[0], [1512])
+        got, warn = self.support(2025, [{**mum, "all_year": True}], {"2025-07-10": 5000})
+        self.assertEqual(got, [3024])
+        self.assertIn("first payment", warn)
+        self.assertIn("Opfergrenze", warn)
+        self.assertNotIn("Opfergrenze", self.support(2025, [{**mum, "relation": "spouse"}], {"2025-07-10": 5000})[1])
 
     def test_support_is_split_by_heads(self):
-        pr = {"status": "abroad", "support": [{"id": "s1", "name": "Spouse", "factor": "0.25", "heads": 3}]}
-        r = E.assess(2025, pr, [f("wage_gross", 80000), f("support", 3000, ref="s1", date="2025-01-10")])
-        self.assertEqual(rec(r, "support_0"), -1000)
+        self.assertEqual(self.support(2025, [{"relation": "spouse", "factor": "0.25", "heads": 3}], {"2025-01-10": 3000})[0], [1000])
+        self.assertEqual(self.support(2025, [{"relation": "parent"}, {"relation": "parent", "with": "s0"}], {"2025-01-10": 3000})[0], [1500, 1500])      # two people are at least two heads
+        self.assertEqual(self.support(2025, [{"relation": "parent"}, {"relation": "parent"}], {"2025-01-10": 3000})[0], [3000, 0])                      # two households
 
     def test_children_outside_the_eu(self):
         """No child benefit (§ 63(1)), so the allowance lowers the income tax; full amount if the other parent lives there too (§ 32(6))."""
@@ -236,7 +254,48 @@ class Rules(unittest.TestCase):
         q = {"birth_year": 1953, "pension_free": 4800}
         r = E.assess(2025, {"A": q}, [f("pension_income", 22000), f("cap_income", 6000), f("health_private", 1700), f("care_ee", 700)])
         self.assertIn("personal", r["cap_choice"])
-        self.assertEqual((rec(r, "age_cap"), rec(r, "tax")), (-912, E.tariff(2025, D(22000 - 4800 - 102 - 36 - 2400 + 5000 - 912), False)))
+        self.assertEqual((rec(r, "age_A"), rec(r, "tax")), (-912, E.tariff(2025, D(22000 - 4800 - 102 - 36 - 2400 + 5000 - 912), False)))
+
+    def test_the_personal_rate_raises_the_own_share_for_medical_costs(self):
+        r = E.assess(2025, {}, [f("other_income", 12000), f("cap_income", 6000), f("medical", 2000)])         # 17,000 EUR of income: own share 767 + 99.60 EUR
+        self.assertEqual((rec(r, "cap_own"), rec(r, "medical"), rec(r, "tax")), (5000, D("-1133.4"), E.tariff(2025, D("17000") - D("1133.4") - 36, False)))
+        self.assertIn("personal", r["cap_choice"])
+        self.assertEqual(r["gde"], "12000.00")                       # the investment income alone never makes a return compulsory
+
+    def test_answers_that_are_hidden_do_not_count(self):
+        q = {"work": "none", "jobs": [{"km": 30, "office_days": 200, "car": True, "parallel": True}, {}], "trip_km": 5000}
+        fx = [f("wage_gross", 50000)]
+        r = E.assess(2025, {"A": q}, fx)
+        self.assertEqual((rec(r, "wk_A"), E.mandatory(2025, {"A": q}, r, fx)), (-1230, []))
+        kid = lambda **k: E.assess(2025, {"children": [{"birth": "2015-05-01", "share": "1", **k}]}, fx)["total_tax"]
+        self.assertEqual(kid(factor="0.25", country="de "), kid())       # moved to Germany: the country group no longer counts
+        self.assertNotEqual(kid(factor="0.25", country="IN"), kid())
+
+    def test_when_a_return_is_compulsory(self):
+        why = lambda y, q, *fx: E.mandatory(y, q, E.assess(y, q, fx), fx)
+        self.assertEqual(why(2025, {}, f("wage_gross", 60000), f("severance", 20000)), [])                    # § 46(2) no. 5: no longer
+        self.assertEqual(why(2024, {}, f("wage_gross", 60000), f("severance_in", 20000)), [])                 # field 19: taxed like normal pay
+        self.assertIn("severance", why(2024, {}, f("wage_gross", 60000), f("severance", 20000))[0])
+        jobs = lambda *j: {"A": {"work": "employed", "jobs": list(j)}}
+        self.assertEqual(why(2024, jobs({"parallel": True}, {"mini": True}), f("wage_gross", 60000)), [])
+        self.assertIn("tax class VI", why(2024, jobs({"parallel": True}, {}), f("wage_gross", 60000))[0])
+        self.assertIn("health insurance", why(2026, {}, f("wage_gross", 50000), f("health_refund", 800))[0])     # § 46(2) no. 3, from 2026
+        self.assertEqual(why(2026, {}, f("wage_gross", 13000), f("health_refund", 800)) + why(2026, {}, f("wage_gross", 50000), f("health_refund", 400)) + why(2025, {}, f("wage_gross", 50000), f("health_refund", 800)), [])
+
+    def test_childcare_until_the_14th_birthday(self):
+        q = {"children": [{"id": "k", "name": "Kim", "birth": "2011-05-01", "share": "1"}]}
+        care = lambda **k: rec(E.assess(2025, q, [f("wage_gross", 50000), f("childcare", 1200, "child:k", **k)]), "care")
+        self.assertEqual((care(date="2025-04-30"), care(date="2025-05-01")), (-960, None))
+        self.assertEqual((care(), care(date="2025-12-31", kind="annual_certificate")), (-320, -320))          # 4 of 12 months
+        r = E.assess(2025, q, [f("wage_gross", 50000), f("childcare", 1200, "child:k", date="2025-09-01")])
+        self.assertTrue(any("14th birthday" in w for w in r["warnings"]))
+
+    def test_single_parent_from_the_month_the_spouse_died(self):
+        """§ 24b(3) and (4)"""
+        q = {"status": "married", "A": {}, "B": {}, "single_parent": True, "died_month": "4", "children": [{"birth": "2018-02-03", "share": "1"}]}
+        fx = [f("wage_gross", 60000), f("wage_gross", 10000, "B")]
+        self.assertEqual(rec(E.assess(2025, q, fx), "single_parent"), -3195)                                  # 9/12 of 4,260
+        self.assertIsNone(rec(E.assess(2025, q | {"died_month": ""}, fx), "single_parent"))
 
     def test_benefits_count_less_the_unused_lump_sum(self):
         """§ 32b(2) no. 1"""

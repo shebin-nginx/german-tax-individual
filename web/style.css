@@ -46,3 +46,5 @@ details>summary{cursor:pointer;padding:7px 0}details.card>summary{font-weight:60
 .bar[hidden]{display:none}
 table.rates{width:auto;margin-left:auto;font-size:13px}table.rates td,table.rates th{padding:3px 0 3px 18px;border:0;white-space:nowrap;text-align:right}table.rates td:first-child,table.rates th:first-child{text-align:left;padding-left:0}
 a{color:var(--acc)}
+#off{position:fixed;inset:0 0 auto;z-index:9;background:var(--badbg);color:var(--bad);border-bottom:1px solid var(--bad);padding:10px 16px;text-align:center;font-weight:600}#off[hidden]{display:none}
+input.bad:not([type=checkbox]){border-color:var(--bad)}

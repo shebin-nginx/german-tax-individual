@@ -6,7 +6,7 @@ from .sorter import GROUPS
 from .catalog import C, OFFICE, cats
 from .engine import child_key
 
-VERSION = "9"
+VERSION = "10"
 KINDS = ["annual_wage_statement", "tax_assessment", "tax_return_copy", "payslip", "german_bank_tax_certificate", "foreign_bank_or_broker_statement", "annual_certificate", "invoice_or_receipt", "bank_statement", "other"]
 CHUNK = 45000
 
@@ -172,24 +172,33 @@ def to_facts(res, rel, sha, year, profile, years=()):
 
 def decided(f):
     """A person accepted it, left it out or corrected it."""
-    return f["status"] != "new" or f.get("edited") or f.get("person_set") or f.get("ref_set")
+    return f["status"] != "new" or f.get("edited") or f.get("person_set") or f.get("ref_set") or f.get("was")
+
+
+def ask_again(f):
+    """What was accepted has to be looked at once more, because its paper is gone, changed or in another year. What was left out stays out."""
+    if f["status"] != "no":
+        f.setdefault("was", [f["status"], f["flags"]])       # in case the same paper comes back
+        f.update(status="new", flags=sorted({*f["flags"], "changed"}))
+    return f
 
 
 def keep_decisions(old, new, changed):
     """After a second reading: carry over what the person decided. Nothing decided is ever dropped silently."""
-    left = [f for f in old if decided(f)]
+    left, fresh = [f for f in old if decided(f)], []
     for f in new:
         m = next((o for o in left if o.get("orig") == f["orig"]), None)
         if m:
             left.remove(m)
-            f.update({k: m[k] for k in ("cat", "amount", "currency", "person", "person_set", "date", "vendor", "note", "ref", "ref_set", "years", "de_tax", "status", "flags", "edited") if k in m})
+            f.update({k: m[k] for k in ("cat", "amount", "currency", "person", "person_set", "date", "vendor", "note", "ref", "ref_set", "years", "de_tax", "status", "flags", "edited", "was") if k in m})
+        else:
+            fresh.append(f)
     for o in left:
-        if o["status"] == "new":
-            continue
-        if changed:
-            o.update(status="new", flags=sorted({*o["flags"], "changed"}))
-        new.append(o)
-    ids = set()
+        if changed or o["status"] == "new":
+            ask_again(o)
+    for f in fresh if left else ():              # perhaps the same money, read differently this time
+        f["flags"] = sorted({*f["flags"], "changed"})
+    ids, new = set(), new + left
     for f in new:                      # ids must stay unique
         while f["id"] in ids:
             f["id"] += "x"

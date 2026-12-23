@@ -16,7 +16,9 @@ UninstallDisplayIcon={app}\Steuermappe.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+; the program has no window, so it can only be closed by force. Every answer is saved at once, nothing is lost
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -34,6 +36,9 @@ Source: "..\dist\Steuermappe\*"; DestDir: "{app}"; Flags: recursesubdirs ignorev
 [Icons]
 Name: "{autoprograms}\Steuermappe"; Filename: "{app}\Steuermappe.exe"
 Name: "{autodesktop}\Steuermappe"; Filename: "{app}\Steuermappe.exe"; Tasks: desktopicon
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im Steuermappe.exe"; Flags: runhidden; RunOnceId: "Stop"
 
 [Run]
 Filename: "{app}\Steuermappe.exe"; Description: "{cm:LaunchProgram,Steuermappe}"; Flags: nowait postinstall skipifsilent

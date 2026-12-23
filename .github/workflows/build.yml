@@ -49,10 +49,7 @@ jobs:
         run: |
           $s = (Get-Item dist/*-setup.exe).FullName
           Start-Process $s -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$env:RUNNER_TEMP\Steuermappe" -Wait
-          python packaging/report.py python packaging/smoke.py "$env:RUNNER_TEMP\Steuermappe\Steuermappe.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Start-Process "$env:RUNNER_TEMP\Steuermappe\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
-          if (Test-Path "$env:RUNNER_TEMP\Steuermappe\Steuermappe.exe") { throw "not removed" }
+          python packaging/report.py python packaging/smoke.py "$env:RUNNER_TEMP\Steuermappe\Steuermappe.exe" $s
       - name: Install and try (Linux)
         if: runner.os == 'Linux'
         run: |

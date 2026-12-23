@@ -152,7 +152,7 @@ def answer(path, rel, runtime, model):
 class ManyYears(Base):
     def setUp(self):
         super().setUp()
-        ready = mock.patch.object(runtimes, "available", return_value=[{"id": "claude", "ready": True, "models": ["sonnet"], "note": ""}])
+        ready = mock.patch.object(runtimes, "available", return_value=[{"id": "claude", "ready": True, "models": ["sonnet", "opus"], "note": ""}])
         ai = mock.patch.object(extract, "document", side_effect=answer)
         ready.start()
         self.ai = ai.start()
@@ -255,6 +255,108 @@ class ManyYears(Base):
         self.wait(server.a_open({"folder": str(self.dir)}))
         self.assertEqual([f["amount"] for f in self.of(v, 2025)], ["39.90"])
 
+    def decide(self, v, year, n=0, **k):
+        c = server.a_case({"id": v["id"], "year": year})["case"]
+        server.a_fact({"id": c["id"], "fact": {"id": sorted(c["facts"], key=lambda f: f["doc"])[n]["id"], **k}})
+
+    def short(self, v, year):
+        return [(f["doc"], f["amount"], f["status"], "changed" in f["flags"]) for f in sorted(self.of(v, year), key=lambda f: f["doc"])]
+
+    def book(self, name, amount, more=""):
+        self.put(name, f"Rechnung vom 03.11.2025\nBuch {amount},00 EUR{more}")
+
+    def by_text(self):
+        """The made-up AI reads the amount that is printed."""
+        return mock.patch.object(extract, "document", side_effect=lambda p, *a: {**answer(p, *a), "facts": [{"cat": "work_equipment", "amount": float(p.read_text("utf8").split("Buch ")[1][:2]), "date": "2025-11-03", "currency": "EUR", "in_text": True}]})
+
+    def test_a_paper_that_was_saved_again_keeps_its_year_and_amounts(self):
+        self.book("a.txt", 10)
+        self.book("b.txt", 20)
+        with self.by_text():
+            v = self.open_and_read(2024, 2025)
+            v = server.a_assign({"id": v["id"], "files": ["a.txt", "b.txt"], "years": [2024], "group": "work"})
+            for n in (0, 1):
+                self.decide(v, 2024, n, status="ok")
+            self.book("a.txt", 10, "\nBezahlt")                                    # the same bill with a note
+            self.book("b.txt", 25)                                                 # really another amount
+            v = self.wait(server.a_open({"folder": str(self.dir)}))
+            self.assertEqual([(f["years"], f["sure"], f["why"]) for f in v["files"]], [([2024], False, sorter.CHANGED)] * 2)
+            self.assertEqual([y["read"] for y in v["years"] if y["year"] == 2024], [0])
+            v = self.wait(server.a_read({"id": v["id"], "years": [2024, 2025], "runtime": "claude", "model": "sonnet"}))
+        self.assertEqual(self.short(v, 2024), [("a.txt", "10.00", "ok", False), ("b.txt", "25.00", "new", True), ("b.txt", "20.00", "new", True)])
+        self.assertEqual(self.of(v, 2025), [])
+
+    def test_a_paper_that_is_missing_for_a_while(self):
+        """A stick that was pulled out, a cloud folder that is not there yet."""
+        for n, name in enumerate("abc", 1):
+            self.book(f"{name}.txt", n * 10)
+        with self.by_text():
+            v = self.open_and_read(2025)
+            self.decide(v, 2025, 0, status="ok", amount="9", vendor="Verlag")
+            self.decide(v, 2025, 1, status="no")
+            self.decide(v, 2025, 2, amount="29")
+            before = self.of(v, 2025)
+            (self.dir / "b.txt").rename(self.top / "b.txt")
+            (self.dir / "a.txt").rename(self.top / "a.txt")
+            (self.dir / "c.txt").rename(self.top / "c.txt")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            self.assertEqual(self.short(v, 2025), [("a.txt", "9.00", "new", True), ("b.txt", "20.00", "no", False), ("c.txt", "29.00", "new", True)])
+            for name in "abc":
+                (self.top / f"{name}.txt").rename(self.dir / f"{name}.txt")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            by = lambda fs: sorted(fs, key=lambda f: f["doc"])
+            self.assertEqual(by(self.of(v, 2025)), by(before))
+
+    def test_the_newest_decision_travels_with_the_paper(self):
+        self.book("b.txt", 40)
+        with self.by_text():
+            v = self.open_and_read(2024, 2025)
+            move = lambda y: server.a_assign({"id": v["id"], "files": ["b.txt"], "years": [y], "group": "work"})
+            self.decide(v, 2025, status="ok")
+            move(2024)
+            self.decide(v, 2024, amount="30", status="ok")
+            move(2025)
+            self.assertEqual(self.short(v, 2025), [("b.txt", "30.00", "new", True)])            # not the old one, and asked again
+            move(2024)
+            self.assertEqual(self.short(v, 2024), [("b.txt", "30.00", "ok", False)])
+
+    def test_another_model_reads_a_paper_differently(self):
+        self.book("b.txt", 40)
+        with self.by_text():
+            v = self.open_and_read(2025)
+            self.decide(v, 2025, status="ok")
+        other = lambda p, *a: {**answer(p, *a), "facts": [{"cat": "work_travel", "amount": 41.0, "date": "2025-11-03", "currency": "EUR", "in_text": True}]}
+        with mock.patch.object(extract, "document", side_effect=other):
+            v = self.wait(server.a_read({"id": v["id"], "years": [2025], "runtime": "claude", "model": "opus"}))
+        self.assertEqual(self.short(v, 2025), [("b.txt", "41.00", "new", True), ("b.txt", "40.00", "ok", False)])
+        x = server.a_case({"id": v["id"], "year": 2025})["case"]
+        self.assertEqual([f["amount"] for f in server.usable(x["facts"], False)], ["40.00"])                    # never both without asking
+
+    def test_one_payment_counts_in_one_year(self):
+        self.put("bill.txt", "Rechnung vom 18.12.2024\nBuch")
+        self.put("bank.csv", "Datum;Empfänger;Verwendungszweck;Betrag\n2025-01-08;Verlag;Rechnung;-60,00\n2025-03-03;Verlag;Buch;-60,00\n")
+        f = lambda date: {"cat": "work_equipment", "amount": 60.0, "date": date, "currency": "EUR", "in_text": True}
+        def read(p, *a):
+            bank = p.suffix == ".csv"
+            return {**answer(p, *a), "years": [2025 if bank else 2024], "kind": "bank_statement" if bank else "invoice_or_receipt", "facts": [f("2025-01-08"), f("2025-03-03")] if bank else [f("2024-12-18")]}
+        flags = lambda y: [f["flags"] for f in self.of(v, y)]
+        with mock.patch.object(extract, "document", side_effect=read):
+            v = self.open_and_read(2024, 2025)
+            self.assertEqual((flags(2024), flags(2025)), ([["other_year"]], [[], []]))            # paid in January: the bank line counts
+            self.decide(v, 2024, status="ok")                                                    # the person wants it in 2024 all the same
+            self.assertEqual((flags(2024), flags(2025)), ([[]], [["other_year"], []]))
+
+    def test_an_amount_leaves_when_its_paper_gets_a_second_year(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nBuch 40,00")
+        two = lambda p, *a: {**answer(p, *a), "facts": [{"cat": "work_equipment", "amount": 40.0, "date": "2024-11-03", "currency": "EUR", "in_text": True}]}
+        with mock.patch.object(extract, "document", side_effect=two):
+            v = self.open_and_read(2024, 2025)
+            self.decide(v, 2025, status="ok")
+            v = server.a_assign({"id": v["id"], "files": ["b.txt"], "years": [2024, 2025], "group": "work"})
+            self.assertEqual((self.short(v, 2024), self.short(v, 2025)), ([("b.txt", "40.00", "new", False)], [("b.txt", "40.00", "new", True)]))
+            server.a_assign({"id": v["id"], "files": ["b.txt"], "years": [2025], "group": "work"})
+            self.assertEqual((self.short(v, 2024), self.short(v, 2025)), ([], [("b.txt", "40.00", "ok", False)]))
+
     def test_scans_that_swap_their_names(self):
         for n, amount in ((1, "10,00"), (2, "20,00"), (3, "30,00")):
             self.put(f"scan{n}.txt", f"Rechnung vom 03.11.2025\nBuch {amount} EUR")
@@ -298,6 +400,48 @@ class ManyYears(Base):
         self.assertEqual([(r["there"], r["folder"]) for r in store.recent()], [(True, str(new))])
         c = server.a_case({"id": v["id"], "year": 2025})["case"]
         self.assertEqual((c["profile"]["status"], [f["status"] for f in c["facts"]]), ("single", ["ok"]))
+
+    def test_a_moved_folder_that_was_opened_first(self):
+        self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
+        v = self.open_and_read(2025)
+        self.decide(v, 2025, status="ok")
+        old, new, wrong = str(self.dir), self.top / "neu", self.top / "falsch"
+        self.dir.rename(new)
+        wrong.mkdir()
+        (wrong / "x.txt").write_text("something else")
+        with self.assertRaisesRegex(ValueError, "None of your papers"):
+            server.a_moved({"old": old, "folder": str(wrong)})
+        w = self.wait(server.a_open({"folder": str(new)}))                          # opened as if it were new, nothing entered
+        server.a_case({"id": w["id"], "year": 2025})
+        v = self.wait(server.a_moved({"old": old, "folder": str(new)}))
+        self.assertEqual([f["status"] for f in self.of(v, 2025)], ["ok"])
+        third = self.top / "drei"
+        new.rename(third)
+        w = self.wait(server.a_open({"folder": str(third)}))
+        c = server.a_case({"id": w["id"], "year": 2025})["case"]
+        server.a_profile({"id": c["id"], "rev": c["rev"], "profile": {"status": "single"}})
+        with self.assertRaisesRegex(ValueError, "already answers"):                 # now something was entered there
+            server.a_moved({"old": str(new), "folder": str(third)})
+
+    def test_an_older_window_never_overwrites_newer_answers(self):
+        v = self.wait(server.a_open({"folder": str(self.dir)}))
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        first = server.a_profile({"id": c["id"], "rev": c["rev"], "profile": {"status": "single", "state": "BE"}})
+        late = server.a_profile({"id": c["id"], "rev": c["rev"], "profile": {"status": "married"}})
+        self.assertEqual((late["newer"], late["case"]["profile"]), (True, {"status": "single", "state": "BE"}))
+        again = server.a_profile({"id": c["id"], "rev": first["case"]["rev"], "profile": {"status": "married"}})
+        self.assertEqual((again.get("newer"), store.load(c["id"])["profile"]), (None, {"status": "married"}))
+
+    def test_amounts_as_people_type_them(self):
+        got = lambda a: server.clean({"cat": "donation", "amount": a, "status": "ok", "date": "2025-01-01"}, {}, {"donation"})["amount"]
+        for a, want in {"12.000": "12000.00", "1.234": "1234.00", "1,234": "1234.00", "1.234,56": "1234.56", "1,234.56": "1234.56", "12,5": "12.50", "12.50": "12.50",
+                        "1 234,5 €": "1234.50", "1'234.50": "1234.50", "1.234.567": "1234567.00", "0,12": "0.12", "1000": "1000.00"}.items():
+            self.assertEqual(got(a), want, a)
+        for bad in ("", "0", "-5", "abc"):
+            with self.assertRaises(ValueError, msg=bad):
+                got(bad)
+        with self.assertRaisesRegex(ValueError, "whole date"):
+            server.clean({"cat": "donation", "amount": "1", "status": "ok", "date": "0002-06-30"}, {}, {"donation"})
 
     def test_the_second_look_sends_no_names(self):
         self.put("b.txt", "Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR")
@@ -346,6 +490,17 @@ class Server(Base):
         self.assertEqual((code, head["Set-Cookie"]), (200, None))                             # a cookie would reach every port of this computer
         self.assertNotIn(server.KEY.encode(), body)
 
+    def test_the_app_leaves_only_when_no_page_was_open(self):
+        naps, last = [], [5, 5, 9, 9, 9, 9, 9]
+        with mock.patch.object(server, "SERVER", {"last": 5}) as S, mock.patch.object(server.time, "sleep", side_effect=lambda s: (naps.append(s), S.update(last=last[len(naps) - 1]))):
+            gone = mock.Mock()
+            server.idle(gone, 1)
+        self.assertEqual((len(naps), gone.shutdown.call_count), (5, 1))                       # a page was open at the third look
+
+    def test_quit_waits_for_a_look_at_the_tax_rules(self):
+        with mock.patch.dict(server.update.JOBS, {2027: {"running": True}}):
+            self.assertEqual(self.call("/api/quit", b"{}", X_Key=server.KEY)[0], 400)
+
     def test_an_old_copy_makes_room_after_an_update(self):
         store.write_json(".", "running", {"port": self.s.server_port, "key": server.KEY})
         self.assertEqual(server.already(), f"{self.base}/#{server.KEY}")
@@ -353,7 +508,7 @@ class Server(Base):
             busy = mock.patch.dict(server.JOBS, {"x": {"running": True}})
             old = mock.patch.dict(server.ACTIONS, {"ping": lambda b: {"steuermappe": True}})
             with old, busy:
-                self.assertEqual(server.already(), f"{self.base}/#{server.KEY}")             # it is reading papers
+                self.assertEqual(server.already(), f"{self.base}/?key={server.KEY}")         # it is reading papers. Version 1.0.0 had the key there
             with old, mock.patch.object(self.s, "shutdown", side_effect=lambda f=self.s.shutdown: (f(), self.s.server_close())):
                 self.assertIsNone(server.already())
 

@@ -1,5 +1,5 @@
 """Turn files in the chosen folder into text and page images, locally."""
-import hashlib, html, html.parser, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
+import datetime as dt, email, email.policy, hashlib, html, html.parser, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
 from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
@@ -64,6 +64,25 @@ def sha(path):
     return h.hexdigest()
 
 
+def cell(t, day, start):
+    """A number the way Excel shows it. A date is stored as a count of days, 49.90 as 49.9."""
+    try:
+        v = float(t)
+        return (start + dt.timedelta(days=int(v))).isoformat() if day else f"{v:.2f}" if "." in t and abs(v - round(v, 2)) < 1e-7 else t
+    except (ValueError, OverflowError):
+        return t
+
+
+def day_styles(z, ns):
+    """The cell styles that show a date."""
+    if "xl/styles.xml" not in z.namelist():
+        return set()
+    s = ET.fromstring(z.read("xl/styles.xml"))
+    ids = {*map(str, (*range(14, 18), 22, *range(27, 37), *range(50, 59)))}
+    ids |= {f.get("numFmtId") for f in s.iter(ns + "numFmt") if re.search("[dy]", re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", f.get("formatCode") or "").lower())}
+    return {str(n) for xfs in s.iter(ns + "cellXfs") for n, x in enumerate(xfs) if x.get("numFmtId") in ids}
+
+
 def xlsx(path):
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     out = []
@@ -73,6 +92,8 @@ def xlsx(path):
         shared = []
         if "xl/sharedStrings.xml" in z.namelist():
             shared = ["".join(t.text or "" for t in si.iter(ns + "t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml"))]
+        days, book = day_styles(z, ns), z.read("xl/workbook.xml") if "xl/workbook.xml" in z.namelist() else b""
+        start = dt.date(1904, 1, 1) if re.search(rb'date1904="(1|true)"', book) else dt.date(1899, 12, 30)
         for n in sorted(x for x in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", x)):
             out.append(f"[{n.split('/')[-1]}]")
             for row in ET.fromstring(z.read(n)).iter(ns + "row"):
@@ -80,7 +101,7 @@ def xlsx(path):
                 for c in row.iter(ns + "c"):
                     v = c.find(ns + "v")
                     t = v.text if v is not None else "".join(x.text or "" for x in c.iter(ns + "t"))
-                    cells.append(shared[int(t)] if c.get("t") == "s" and t else t or "")
+                    cells.append(shared[int(t)] if c.get("t") == "s" and t else cell(t, c.get("s") in days, start) if t and c.get("t", "n") == "n" else t or "")
                 out.append(" | ".join(cells))
     return "\n".join(out)
 
@@ -91,6 +112,7 @@ PDF = threading.Lock()                       # the PDF library must not be used 
 def layout(page):
     """Text of a PDF page with its columns kept, like on paper: forms are unreadable without them."""
     tp = page.get_textpage()
+    turn = {90: lambda a, b, c, d: (b, -c, d, -a), 180: lambda a, b, c, d: (-c, -d, -a, -b), 270: lambda a, b, c, d: (-d, a, -b, c)}.get(page.get_rotation(), lambda *b: b)       # as it is shown
     rows, n = [], tp.count_chars()
     text = tp.get_text_range() if n else ""
     if len(text) != n:                       # characters and positions do not match one to one
@@ -101,7 +123,7 @@ def layout(page):
             continue
         # loose boxes: the full height of the font and the full step to the next character, so that
         # commas sit on the same line as digits and a narrow "1" leaves no gap
-        x0, y0, x1, y1 = tp.get_charbox(i, loose=True)
+        x0, y0, x1, y1 = turn(*tp.get_charbox(i, loose=True))
         if x1 > x0 and y1 > y0:
             boxes.append((x0, (y0 + y1) / 2, x1, y1 - y0, ch, i))
     if not boxes:
@@ -140,13 +162,18 @@ def bare(page, text):
 
 def pdf(path, workdir=None, dpi=130):
     """-> (text of every page, names of the pictures, number of scanned pages). With a workdir, scanned pages are drawn as pictures."""
-    import pypdfium2 as pdfium
+    import pypdfium2 as pdfium, pypdfium2.raw as c
     with PDF:
         try:
             doc = pdfium.PdfDocument(str(path))
         except pdfium.PdfiumError as e:
             raise ValueError("PDF is password-protected. Save a copy without the password." if "assword" in str(e) else "PDF could not be opened")
         try:
+            doc.init_forms()
+            for i in range(len(doc)):            # what was typed into a form or put on top of the page is part of it. Only in memory, the file stays as it is
+                page = doc[i]
+                if c.FPDFPage_GetAnnotCount(page):
+                    c.FPDFPage_Flatten(page, c.FLAT_NORMALDISPLAY)
             texts = [layout(doc[i]) for i in range(len(doc))]
             scans, imgs = [i for i, t in enumerate(texts) if bare(doc[i], t)] if workdir else [], []
             for i in scans[:MAX_PAGES]:
@@ -157,6 +184,19 @@ def pdf(path, workdir=None, dpi=130):
             return texts, imgs, len(scans)
         finally:
             doc.close()
+
+
+def flat(im):
+    """An ordinary picture on white. A 16-bit scan would turn all white, a see-through one all black."""
+    from PIL import Image
+    if im.mode.startswith(("I", "F")):
+        im = im.convert("F")
+        top = max(im.getextrema()[1], 1)
+        im = im.point(lambda v: v * (255 / top)).convert("L")
+    if "A" in im.getbands() or "transparency" in im.info:
+        im = im.convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
+    return im.convert("RGB")
 
 
 def picture(path, workdir, size=2200):
@@ -172,7 +212,7 @@ def picture(path, workdir, size=2200):
             for k in range(min(n, MAX_PAGES)):
                 if n > 1:
                     im.seek(k)
-                p = ImageOps.exif_transpose(im).convert("RGB")
+                p = flat(ImageOps.exif_transpose(im))
                 p.thumbnail((size, size))
                 out.append(f"page-{k + 1:02d}.jpg")
                 p.save(Path(workdir) / out[-1], quality=88)
@@ -216,10 +256,31 @@ def word(path):
         t = re.sub(r"\\u(-?\d+) ?\??", lambda m: chr(int(m[1]) % 65536), t)
         t = re.sub(r"\{\\\*?\\?(fonttbl|colortbl|stylesheet|info|pict)[^{}]*(\{[^{}]*\}[^{}]*)*\}", "", t)
         return re.sub(r"\\[a-z]+-?\d* ?|[{}]", "", re.sub(r"\\(par|line|row)\b ?", "\n", re.sub(r"\\(tab|cell)\b ?", "\t", t)))
+    return web(plain(raw))
+
+
+def web(code):
     t = HTML()
-    t.feed(plain(raw))
+    t.feed(code)
     t.close()
     return "".join(t.out)
+
+
+def mail(path):
+    """-> (what a saved mail says, names of its attachments)"""
+    raw = Path(path).read_bytes()
+    try:
+        m = email.message_from_bytes(raw, policy=email.policy.default)
+        b, names = m.get_body(("plain", "html")), [a.get_filename() or a.get_content_type() for a in m.iter_attachments()]
+        data = b.get_payload(decode=True) if b else b""
+        try:
+            t = data.decode(b.get_content_charset() or "utf8") if b else ""
+        except (LookupError, UnicodeDecodeError):
+            t = plain(data)
+        out = "\n".join([*(f"{k}: {m[k]}" for k in ("Subject", "From", "Date") if m[k]), "", web(t) if b and b.get_content_subtype() == "html" else t])
+        return (out if out.strip() or names else plain(raw)), names
+    except Exception:                            # not a proper mail: show it as it is
+        return plain(raw), []
 
 
 def plain(raw):
@@ -238,6 +299,8 @@ def text_of(path):
         return "\n".join(pdf(path)[0])
     if ext == ".xlsx":
         return xlsx(path)
+    if ext == ".eml":
+        return mail(path)[0]
     return word(path) if ext in WORD else plain(Path(path).read_bytes()) if ext in TEXT else ""
 
 
@@ -254,6 +317,9 @@ def read(path, workdir):
     else:
         imgs, pages, scans, typed = [], 1, 0, text_of(path)
     note = f"Only the first {MAX_PAGES} of {scans} scanned pages were read. Split the file." if scans > MAX_PAGES else ""
+    names = mail(path)[1] if ext == ".eml" else []
+    if names:
+        note = f"Not read: the {'attachment' if len(names) == 1 else 'attachments'} {', '.join(names)}. Save {'it as a file' if len(names) == 1 else 'them as files'} in the folder."
     return {"text": "\n".join(t for t in (typed, ocr(workdir, imgs) if imgs else "") if t), "typed": typed, "images": imgs, "pages": pages, "note": note}
 
 

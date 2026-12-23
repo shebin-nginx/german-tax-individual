@@ -100,7 +100,7 @@ def open_case(folder, year):
         if not c["profile"].get("status"):
             old = nearest(folder, year)
             if old:
-                c["profile"], c["carried"] = {**carry(old["profile"], year), **c["profile"]}, old["year"]
+                c["profile"], c["carried"], c["rev"] = {**carry(old["profile"], year), **c["profile"]}, old["year"], c.get("rev", 0) + 1
         save(c)
         return c
 
@@ -116,10 +116,10 @@ def nearest(folder, year):
 def carry(p, year):
     """What usually stays the same from year to year. Days, months, amounts and yes/no answers are asked again."""
     p = json.loads(json.dumps(p))
-    p.pop("topics", None)
-    p.pop("energy_year", None)
+    for k in ("topics", "energy_year", "died_month"):
+        p.pop(k, None)
     for s in p.get("support") or []:
-        for k in ("months", "own_income"):
+        for k in ("months", "own_income", "all_year"):
             s.pop(k, None)
     for w in ("A", "B"):
         for j in (p.get(w) or {}).get("jobs") or []:

@@ -12,6 +12,13 @@ class Page(unittest.TestCase):
         self.assertGreater(len(names), 30)
         self.assertEqual([n for n, c in names.items() if c > 1], [])
 
+    def test_no_local_name_hides_a_function_of_the_page(self):
+        code = {p.name: p.read_text("utf8") for p in WEB.glob("*.js")}
+        shared = {n for s in code.values() for n in re.findall(r"(?m)^(?:async )?function (\w+)", s)}
+        for name, s in code.items():
+            for m in re.finditer(r"(?<=[^\n])\b(?:const|let) ([^;\n]*)", s):
+                self.assertFalse(shared & set(re.findall(r"(?:^|, )(\w+) = ", m[1])), (name, m[0][:80]))
+
     def test_every_mark_the_program_sets_has_words_on_the_page(self):
         code = "".join((WEB.parent / "steuermappe" / f"{n}.py").read_text("utf8") for n in ("server", "extract"))
         used = set(re.findall(r'flags(?:(?:"\])?\.append\(| = \[|"\], )"(\w+)"', code))

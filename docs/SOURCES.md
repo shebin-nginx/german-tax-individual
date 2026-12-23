@@ -28,6 +28,13 @@ Not printed in the law and therefore calculated:
 
 From another law: 0.30 EUR per km for business trips in your own car, § 5(2) BRKG ([copy of 2018-08-12](https://web.archive.org/web/20180812090700/http://www.gesetze-im-internet.de/brkg_2005/__5.html), [copy of 2021-05-13](https://web.archive.org/web/20210513223955/https://www.gesetze-im-internet.de/brkg_2005/__5.html), [official text of 2026-12-22](https://www.gesetze-im-internet.de/brkg_2005/__5.html)).
 
+Support for relatives abroad follows the letters of the Finance Ministry to the tax offices. Their examples are part of the tests.
+- From 2025: [letter of 15 October 2025](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-10-15-ausland-hinweise-unterhaltsaufw.pdf?__blob=publicationFile&v=3)
+  ([copy that was read](https://www.steuerschroeder.de/blog/wp-content/uploads/2025/10/2025-10-15-ausland-hinweise-unterhaltsaufw.pdf)). A spouse counts for the whole year (no. 28).
+- Up to 2024: [letter of 6 April 2022](https://datenbank.nwb.de/Dokument/936771/)
+  ([copy that was read](https://www.steuerschroeder.de/blog/wp-content/uploads/2022/04/2022-04-06-beruecksichtigung-von-aufwendungen-fuer-den-unterhalt-von-personen-im-ausland-als-aussergewoehnliche-belastung-1.pdf)).
+  Cash taken along on trips home (no. 18 and 19).
+
 ## Laws under way on 2026-12-22
 - [Annual Tax Act 2026, Bundesrat paper 693/26](https://dserver.bundestag.de/brd/2026/0693-26.pdf): passed, not published in the gazette yet.
 - [Income tax reform 2027](https://www.bundestag.de/dokumente/textarchiv/2026/kw41-de-einkommensteuerreform-1217520): not passed. 2027 is

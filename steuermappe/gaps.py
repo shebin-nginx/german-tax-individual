@@ -32,6 +32,9 @@ TOPICS = [
 ]
 
 
+RELATIONS = ("spouse", "parent", "child", "other")
+
+
 def topics(rules):
     return [t for t in TOPICS if t[0] != "energy" or rules["energy_pct"]] + [("x_" + x["id"], x["question"], ["x_" + x["id"]], x.get("hint") or "proof of payment") for x in rules.extra if x.get("question")]
 
@@ -61,7 +64,7 @@ def missing(year, pr, facts, scanned, spread=()):
         if not died:
             A("must", "died", "In which year did your spouse die?", "In that year you can still file together. In the year after it the lower tax table for couples applies to you (§ 32a(6)).", "family")
         elif died >= year:
-            A("must", "died", f"Choose Married for {year}", "You were married in this year, so you can still file together, also in the year of death (§ 26(1)). Add the papers of both of you.", "family")
+            A("must", "died", f"Choose Married for {year}", "You were married in this year, so you can still file together, also in the year of death (§ 26(1)). Add the papers of both of you. If you have a child, answer the question about the death on the page Children: it can bring single-parent relief.", "family")
     for w in ("A", "B") if couple else ("A",):
         q = pr.get(w) or {}
         nm = q.get("name") or ("you" if w == "A" else "your spouse")
@@ -81,16 +84,17 @@ def missing(year, pr, facts, scanned, spread=()):
             elif len(wages) < max(1, len(jobs)):
                 A("must", f"lstb_{w}", f"Annual wage statement missing for {nm} ({len(wages)} of {max(1, len(jobs))})", "Lohnsteuerbescheinigung: one per employer. Ask payroll or fetch it with Belegabruf in Mein ELSTER.", "docs")
             elif not any(f["cat"] == "wage_tax" and f["person"] == w for f in facts):
-                A("must", f"lst_{w}", f"No wage tax found for {nm}", "Without field 4 of the wage statement the refund is wrong.", "check")
+                low = sum((E.d(f["amount"]) for f in wages), D(0)) <= 2 * p["tariff"]["free"]
+                A("should" if low else "must", f"lst_{w}", f"No wage tax found for {nm}", "Look at field 4 of the wage statement. " + ("With a small wage it can be 0.00: then nothing is missing." if low else "Without it the refund is wrong."), "check")
             for n, j in enumerate(jobs):
                 lab = j.get("employer") or f"job {n + 1}"
                 if j.get("km") in (None, "") or j.get("office_days") in (None, ""):
                     A("must", f"km_{w}{n}", f"{lab}: distance and office days", "One-way km and days travelled give the commuting allowance.", "jobs")
                 if j.get("home_days") in (None, "") and p["home_day"]:
                     A("should", f"ho_{w}{n}", f"{lab}: home-office days", f"{p['home_day']} EUR for each day worked mainly at home.", "jobs")
-        if q["work"] in ("self", "both") and not has("self_profit"):
+        if q["work"] in ("self", "both") and not any(f["cat"] == "self_profit" and f["person"] in (w, "joint") for f in facts):
             A("must", f"self_{w}", f"Profit from self-employment missing for {nm}", "Needed for Anlage S or G.", "docs")
-        dh = q.get("second_home") or {}
+        dh = E.at_work(q).get("second_home") or {}
         if dh.get("active"):
             if not dh.get("months"):
                 A("must", f"dhm_{w}", f"How many months did {nm} have the second home?", "Its rent counts only for these months.", "jobs")
@@ -118,7 +122,9 @@ def missing(year, pr, facts, scanned, spread=()):
                 A("should", f"place_{n}", f"Where does {nm} study, and does the child live there?", f"Living away from home gives {p['training_allow']} EUR.", "children")
             if age > 25 and E.child_months(c, year) and not E.i(c.get("gdb")):
                 A("must", f"old_{n}", f"{nm} is over 25", "Child benefit normally ends at 25. Leave the months empty unless your child cannot support itself because of a disability.", "children")
-        if (c.get("country") or "DE").upper() != "DE" and not c.get("factor"):
+        if c.get("country") == "?":
+            A("must", f"cc_{n}", f"In which country does {nm} live?", "Choose it from the list.", "children")
+        elif E.abroad(c) and not c.get("factor"):
             A("must", f"cg_{n}", f"Country group for {nm}", "Amounts are cut to 3/4, 1/2 or 1/4 for some countries.", "children")
     if not pr.get("homes"):
         A("must", "home", "Where did you live, and do you own property?", "Rented, owned or let property all have different reliefs.", "homes")
@@ -173,13 +179,24 @@ def missing(year, pr, facts, scanned, spread=()):
             A("should", f"born_{w}", f"Year of birth of {nm}", "From 65 on there is an extra relief.", "family")
     if t.get("foreign_income") == "yes":
         A("must", "x_foreign", "Income earned abroad is not calculated here", "Tax treaties decide this (Anlage AUS, N-AUS, WA-ESt). Please get advice for this part.", "topics")
-    if pr.get("status") == "abroad" and not pr.get("support") and t.get("transfers") != "no":
+    people = pr.get("support") or []
+    if pr.get("status") == "abroad" and all(x.get("relation") in RELATIONS[1:] for x in people) and t.get("transfers") != "no":
         A("must", "spouse_support", "Did you send money to your spouse abroad?", "Add your spouse under Money sent to relatives. You also need the yearly declaration of need (Unterhaltserklärung), signed by an authority there.", "support")
-    for x in pr.get("support") or []:
-        if (x.get("country") or "DE").upper() != "DE" and not x.get("factor"):
-            A("must", f"sg_{x.get('id')}", f"Country group for {x.get('name') or 'the person you support'}", "The maximum is cut to 3/4, 1/2 or 1/4 for some countries.", "support")
-        if not x.get("heads"):
-            A("should", f"heads_{x.get('id')}", f"How many people live in the household of {x.get('name') or 'the person you support'}?", "The money counts in equal parts for everybody living there.", "support")
+    homes = E.households(people)
+    for n, x in enumerate(people):
+        k, nm = str(x.get("id") or n), x.get("name") or "the person you support"
+        if x.get("relation") not in RELATIONS:
+            A("must", f"rel_{k}", f"How is {nm} related to you?", "Money for a husband or wife counts for the whole year. Brothers, sisters and friends do not count.", "support")
+        if x.get("relation") == "other":
+            continue
+        if x.get("country") in (None, "", "?"):
+            A("must", f"sc_{k}", f"In which country does {nm} live?", "It decides whether the full amount, 3/4, 1/2 or 1/4 counts.", "support")
+        elif E.abroad(x) and not x.get("factor"):
+            A("must", f"sg_{k}", f"Country group for {nm}", "The maximum is cut to 3/4, 1/2 or 1/4 for some countries.", "support")
+        if homes[k] == k and not x.get("heads"):
+            A("should", f"heads_{k}", f"How many people live in the household of {nm}?", "The money counts in equal parts for everybody living there.", "support")
+        if not any(f["cat"] == "support" and homes.get(str(f.get("ref") or "")) == homes[k] for f in facts):
+            A("must", f"sent_{k}", f"No payment for {nm} yet", "Choose this person for the transfer under Check the amounts. If somebody else in the same household got the money, choose Lives with.", "check")
     if t.get("transfers") == "yes" and not pr.get("support"):
         A("must", "support", "Who did you send money to?", "Relation, country and the person's own income decide how much counts.", "support")
     for cat, title, why in (("transfer_unclear", ("money transfer", "money transfers"), "Support for a relative counts. Gifts, savings and loans do not."),
@@ -227,6 +244,14 @@ def savings(year, pr, facts, res):
         I("Get back withheld investment tax", "Your saver's allowance is not used up. File Anlage KAP and apply for the check (§ 32d(4)). Set exemption orders (Freistellungsauftrag) for next year.", "§ 20(9)")
     if have("cap_stock_loss") and not have("cap_stock_gain"):
         I("Share losses at one bank can offset gains at another", "Ask the bank for a loss certificate (Verlustbescheinigung) by 15 December of the year; otherwise the loss stays in that bank's pot.", "§ 20(6), § 43a(3)")
+    mate = next((str(x.get("id") or n) for n, x in enumerate(pr.get("support") or []) if x.get("relation") == "spouse"), None)
+    if year < 2025 and mate is not None:                 # since 2025 only bank transfers count, § 33a(1) sentence 12
+        total = lambda *cats: sum((D(f["amount"]) for f in facts if f["cat"] in cats and f["person"] != "B"), D(0))
+        net = (total("wage_gross", "health_er", "care_er") - total("wage_tax", "wage_soli", "wage_church", "pension_ee", "health_ee", "care_ee", "unemp_ee")) / 12
+        room = min(net, 4 * net - total("support"))
+        if room > 0:
+            I("Cash you took to your family on trips home", f"For every proven trip to your spouse the tax office accepts one net monthly wage (about {E.floor(net)} EUR) without a receipt, for up to four trips a year. Transfers and cash together then count up to {E.floor(4 * net)} EUR. "
+              "If you took cash along, add it by hand as support. Example: one trip.", "§ 33a(1); Finance Ministry, 6 April 2022, no. 18 and 19", gain(add(facts, "support", E.floor(room), ref=mate, date=f"{year}-12-31")))
     if E.married(pr) and res.get("better") == "separate":
         I("Filing separately looks better", "The estimate gives a higher total refund with two separate returns.", "§ 26a", D(res["separate_refund"]) - base)
     for n, c in enumerate(pr.get("children") or []):

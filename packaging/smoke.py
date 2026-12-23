@@ -1,10 +1,44 @@
-"""Try an installed Steuermappe without AI:  python packaging/smoke.py <program>
-Uses invented papers in a temporary folder. Only the standard library, so it tests the program and not this Python."""
+"""Try an installed Steuermappe without AI:  python packaging/smoke.py <program> [Windows setup file]
+With the setup file, it is also updated and removed while it is running. Uses invented papers in a temporary folder. Only the standard library, so it tests the program and not this Python."""
 import base64, json, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from papers import HEIC, docx, pdf
+
+
+def begin(program, home):
+    """-> (the started program, how to reach it)"""
+    p, run = subprocess.Popen([program, "--no-browser", "--port", "0"], env={**os.environ, "STEUERMAPPE_HOME": str(home)}), home / "running.json"
+    for _ in range(240):
+        if run.exists() or p.poll() is not None:
+            break
+        time.sleep(0.25)
+    return p, json.loads(run.read_text("utf8"))
+
+
+def while_running(program, setup):
+    """Windows cannot replace or delete the files of a running program."""
+    place, quiet = Path(program).parent, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        for n, step in enumerate(([setup, *quiet, f"/DIR={place}", f"/LOG={t}\\log.txt"], [str(place / "unins000.exe"), *quiet])):
+            p, _ = begin(program, Path(t) / str(n))
+            try:
+                code = subprocess.run(step, timeout=300).returncode
+                if n == 0 and (code or p.poll() is None):
+                    print("\n".join(Path(t, "log.txt").read_text("utf8", "replace").splitlines()[-25:]))
+                assert code == 0 and p.wait(20) is not None, (step[0], code)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+            if n == 0:
+                main(program)                   # the updated copy works
+        for _ in range(40):
+            if not Path(program).exists():
+                break
+            time.sleep(0.25)
+        assert not Path(program).exists(), "not removed"
+    print("OK: updated and removed while running")
 
 
 def main(program):
@@ -25,14 +59,9 @@ def main(program):
 
         (papers / "scan1.pdf").write_bytes(pdf("Ausdruck der elektronischen Lohnsteuerbescheinigung f\u00fcr 2024", "Arbeitnehmer: Max Beispiel", "3. Bruttoarbeitslohn 50.000,00"))
         (papers / "B\u00fccher.txt").write_text("Rechnung vom 03.11.2025\nFachliteratur 49,90 EUR\n", "utf8")
-        p = subprocess.Popen([program, "--no-browser", "--port", "0"], env=env)
+        run = t / "home/running.json"
+        p, x = begin(program, t / "home")
         try:
-            run = t / "home/running.json"
-            for _ in range(240):
-                if run.exists() or p.poll() is not None:
-                    break
-                time.sleep(0.25)
-            x = json.loads(run.read_text("utf8"))
             base = f"http://127.0.0.1:{x['port']}"
             o = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             assert b"Steuermappe" in o.open(base, timeout=30).read()
@@ -68,3 +97,5 @@ def main(program):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    if sys.argv[2:]:
+        while_running(*sys.argv[1:3])

@@ -52,6 +52,30 @@ class Gaps(unittest.TestCase):
         got = ids({"A": {"work": "employed", "jobs": [{"id": "1", "mini": True}]}}, [])
         self.assertFalse([k for k in got if k.startswith(("lstb_", "km_", "ho_"))])
 
+    def test_people_you_send_money_to(self):
+        wife, dad, mum = {"id": "w", "relation": "spouse", "country": "IN", "factor": "0.25", "heads": 3}, {"id": "d", "relation": "parent", "heads": 2}, {"id": "m", "relation": "parent", "with": "d"}
+        got = lambda *people, facts=(): ids({"status": "abroad", "support": list(people)}, list(facts))
+        self.assertIn("spouse_support", got())
+        self.assertIn("spouse_support", got(dad))
+        self.assertNotIn("spouse_support", got(wife))
+        self.assertIn("rel_x", got({"id": "x", "relation": "wife"}))                                             # free text of an older version
+        self.assertTrue({"sent_w", "sent_d", "sent_m"} <= got(wife, dad, mum))
+        paid = got(wife, dad, mum, facts=[fx("support", ref="d"), fx("support", ref="w")])                       # the money for both parents went to one account
+        self.assertFalse([k for k in paid if k.startswith(("sent_", "heads_", "rel_", "sg_"))])
+        self.assertFalse([k for k in got({"id": "x", "relation": "other"}) if k.endswith("_x")])
+
+    def test_cash_on_trips_home_counted_until_2024(self):
+        pr = {"status": "abroad", "support": [{"id": "w", "relation": "spouse"}]}
+        wage = [fx("wage_gross", amount="60000"), fx("wage_tax", amount="12000"), fx("pension_ee", amount="6000"), fx("health_ee", amount="6000")]
+
+        def tip(year, sent):
+            facts = wage + [fx("support", ref="w", amount=str(sent), date=f"{year}-06-01")]
+            return next((x for x in G.savings(year, pr, facts, E.assess(year, pr, facts)) if "trips home" in x["title"]), None)
+        self.assertIn("3000 EUR", tip(2024, 1000)["detail"])
+        self.assertGreater(float(tip(2024, 1000)["eur"]), 900)
+        self.assertIsNone(tip(2024, 12000))                    # four net monthly wages are used up
+        self.assertIsNone(tip(2025, 1000))                     # only bank transfers count since 2025
+
     def test_equipment_of_an_earlier_year(self):
         old = [fx("work_equipment", id="9", vendor="Laptop", years="3", amount="1800.00", date="2023-10-01")]
         got = lambda year, facts=(): any(m["id"] == "spread_9" for m in G.missing(year, {}, list(facts), True, old))
@@ -73,6 +97,46 @@ class Gaps(unittest.TestCase):
         self.assertFalse(any("Private" in x["field"] for x in r))
         self.assertIn("'=cmd.pdf", guide.to_csv(r))
         self.assertNotIn("<script>", guide.to_html(2025, [{**r[0], "proof": "<script>"}], E.assess(2025, {}, facts), 0))
+
+    def sheet(self, year, pr, facts):
+        res = E.assess(year, pr, facts)
+        rs = guide.rows(year, pr, facts, res)
+        return {x["field"]: (x["value"], x["note"]) for x in rs}, guide.to_html(year, rs, res, 0)
+
+    def test_sheet_shows_the_part_of_the_year(self):
+        """§ 7(1): 3,600 EUR over three years, bought in July"""
+        desk = fx("work_equipment", amount="3600", date="2025-07-02", years=3, vendor="Desk")
+        got = [self.sheet(y, {}, [desk])[0]["Work equipment"] for y in (2025, 2026, 2027)]
+        self.assertEqual([v for v, _ in got], ["600.00", "1200.00", "1200.00"])
+        self.assertIn("one part of 3600 EUR (Desk, bought 2025-07-02, 3 years of use)", got[0][1])
+
+    def test_sheet_names_the_result_of_two_separate_returns(self):
+        facts = [fx("wage_gross", amount="50000"), fx("wage_tax", amount="7700"), fx("severance_in", person="B", amount="70000"), fx("wage_gross", person="B", amount="70000"), fx("wage_tax", person="B", amount="9000")]
+        pr = {"status": "married", "A": {}, "B": {}}
+        res, (rows, page) = E.assess(2025, pr, facts), self.sheet(2025, pr, facts)
+        self.assertEqual((res["better"], rows["Assessment"][0]), ("separate", "Einzelveranlagung"))
+        self.assertIn(f"refund of {res['separate_refund']} EUR in total", page.replace("payment due", "refund"))
+        self.assertIn("Calculation if you file together", page)
+
+    def test_sheet_names_every_relief_that_counts(self):
+        job = {"employer": "Firm", "km": 3, "office_days": 200, "ticket": 900}
+        q = {"status": "single", "single_parent": True, "A": {"work": "employed", "jobs": [job], "care_level": 3, "second_home": {"active": True, "months": 6, "km": 400, "trips": 20}},
+             "children": [{"id": "k", "name": "Kim", "birth": "2015-05-01", "share": "1", "gdb": 50}]}
+        rows, _ = self.sheet(2025, q, [fx("wage_gross", amount="50000")])
+        self.assertEqual({k: v for k, (v, _) in rows.items() if k.startswith(("Firm: tickets", "Second home:", "Care grade", "Degree", "Single-parent"))},
+                         {"Firm: tickets for public transport, whole year": "900", "Second home: months / km between the homes / trips home": "6 / 400 / 20",
+                          "Care grade of the relative you nurse unpaid (Pflege-Pauschbetrag)": "3", "Degree of disability / mark, transferred to you": "50 / none",
+                          "Single-parent relief (Entlastungsbetrag für Alleinerziehende)": "4260.00"})
+        rows, _ = self.sheet(2025, q | {"A": q["A"] | {"work": "none"}}, [])
+        self.assertFalse([k for k in rows if k.startswith(("Firm", "Second home"))])
+
+    def test_no_wage_tax_on_a_small_wage(self):
+        need = lambda wage: {m["id"]: m["level"] for m in G.missing(2025, {"A": {"work": "employed", "jobs": [{}]}}, [fx("wage_gross", amount=wage)], True)}["lst_A"]
+        self.assertEqual((need("9000"), need("45000")), ("should", "must"))
+
+    def test_the_profit_of_one_spouse_is_not_the_profit_of_the_other(self):
+        got = ids({"status": "married", "A": {"work": "self"}, "B": {"work": "both"}}, [fx("self_profit")])
+        self.assertTrue("self_B" in got and "self_A" not in got)
 
     def test_kap_total_matches_the_certificate(self):
         """Anlage KAP wants the printed total, not our internal split."""

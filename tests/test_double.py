@@ -55,7 +55,7 @@ class Decisions(unittest.TestCase):
 
     def test_changed_paper_asks_again_instead_of_dropping(self):
         new = X.keep_decisions([f("donation", 50, "d.pdf", "2025-01-01", status="ok")], [f("donation", 80, "d.pdf", "2025-01-01")], True)
-        self.assertEqual([(i["amount"], i["status"], i["flags"]) for i in new], [("80", "new", []), ("50", "new", ["changed"])])
+        self.assertEqual([(i["amount"], i["status"], i["flags"]) for i in new], [("80", "new", ["changed"]), ("50", "new", ["changed"])])
 
     def test_removing_a_child_does_not_move_papers(self):
         kids = [{"id": "aa", "name": "Lena", "birth": "2020-01-01"}, {"id": "bb", "name": "Tom", "birth": "2021-01-01"}]

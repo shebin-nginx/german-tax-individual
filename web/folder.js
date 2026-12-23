@@ -24,9 +24,9 @@ async function pollFolder() {
     while (F && F.job.running) {
       await new Promise(r => setTimeout(r, 1000));
       const fid = F.id, v = await api("folder", { id: fid }); if (!F || F.id !== fid) return;
-      const redraw = !same(F, v); setF(v);
-      if (page === "folder") { if (redraw) draw(); else progress(); }
-      else if (S && S.folder === fid) { const pr = P(), n = S.case.id; const c = await api("view", { id: n }); if (S && S.case.id === n) { c.case.profile = pr; S = c; page === "docs" || !F.job.running ? draw() : head(); } }
+      const changed = !same(F, v); setF(v);
+      if (page === "folder") { if (changed) draw(); else progress(); }
+      else if (S && S.folder === fid) { take(await api("view", { id: id() })); if (PAGES[page]) page === "docs" || !F.job.running ? redraw() : head(); }
     }
     if (F && F.job.error) toast(F.job.error);
   } finally { pollingF = false; }
@@ -70,10 +70,10 @@ function fileList() {
     [["", "Year?"], ...all.map(y => [String(y), y]), ["many", f.years.length > 1 ? f.years.join(", ") : "Several years"], ["none", "Not for taxes"]].map(([v, t]) => { const o = h("option", { value: v }, t); o.selected = v === (f.group === "none" ? "none" : f.years.length > 1 ? "many" : String(f.years[0] ?? "")); return o; }));
   const pickGroup = f => h("select", { "aria-label": "Kind of paper", onchange: e => put(f, { group: e.target.value }) }, f.group === "none" ? h("option", { value: "none" }, "–") : null, Object.entries(F.groups).map(([k, t]) => { const o = h("option", { value: k }, t); o.selected = k === f.group; return o; }));
   return [card(`${files().length} papers`, h("div", { class: "row" }, tabs.map(([k, t]) => btn(t, () => { fileFilter = k; draw(); }, "mini" + (fileFilter === k ? " on" : "")))),
-    h("div", { class: "scroll mt" }, h("table", { class: "files" }, h("tr", {}, ["Paper", "Year", "Kind"].map(t => h("th", {}, t))), shown.map(f => h("tr", {}, h("td", {}, btn(f.file, () => api("show", { folder: F.id, file: f.file }), "mini wrap"), h("div", { class: "small " + (f.sure ? "mute" : "late") }, f.why)), h("td", {}, pickYear(f)), h("td", {}, pickGroup(f))))))),
+    h("div", { class: "scroll mt" }, h("table", { class: "files" }, h("tr", {}, ["Paper", "Year", "Kind"].map(t => h("th", {}, t))), shown.map(f => h("tr", {}, h("td", {}, btn(f.file, () => api("show", { folder: F.id, file: f.file }), "mini wrap"), h("div", { class: "small " + (f.sure ? "mute" : "late") }, f.why, " ", !f.sure && f.years.length ? btn("Yes, this is right", () => put(f, { years: f.years }), "mini") : null)), h("td", {}, pickYear(f)), h("td", {}, pickGroup(f))))))),
     F.skipped.length ? card(`${F.skipped.length} files the app cannot read`, h("ul", { class: "list" }, F.skipped.map(s => h("li", {}, h("span", {}, s.file), h("span", { class: "small mute" }, s.why))))) : null];
 }
-async function openCase(y) { S = await api("case", { id: F.id, year: y }); cat = await api("catalog", { year: y }); guideRows = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
+async function openCase(y) { S = await api("case", { id: F.id, year: y }); cat = await api("catalog", { year: y }); guideRows = byHand = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
 async function toFolder(fid) { setF(await api("folder", { id: fid || F.id })); page = "folder"; draw(); }
 
 /* ---- Tax rules ---- */

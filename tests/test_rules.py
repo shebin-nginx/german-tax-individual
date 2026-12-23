@@ -2,7 +2,7 @@
 import copy, datetime as dt, re, tempfile, types, unittest
 from pathlib import Path
 from unittest import mock
-from steuermappe import lawtext as L, rulebook as R, runtimes, store, update as U
+from steuermappe import lawtext as L, rulebook as R, runtimes, server, store, update as U
 from steuermappe.spec import NAME, PROVISIONS, S
 
 
@@ -92,7 +92,14 @@ def later(**changed):
 
 class Update(unittest.TestCase):
     """What the updater does with the answers of an AI, for 2027 on the text of 2026."""
-    said, news, changes = {}, (), ()
+    said, news, changes, no_answer = {}, (), (), None
+
+    def on(self, day):
+        """Another day for the rule files."""
+        p = mock.patch.object(R, "dt", types.SimpleNamespace(date=type("Day", (dt.date,), {"today": classmethod(lambda c: c.fromisoformat(day))}), datetime=dt.datetime, timedelta=dt.timedelta))
+        p.start()
+        self.addCleanup(p.stop)
+        return True
 
     def setUp(self):
         self.t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -105,6 +112,9 @@ class Update(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def ask(self, rt, model, system, prompt, schema, **k):
+        self.model = model
+        if self.no_answer and self.no_answer(prompt):
+            raise runtimes.RuntimeFailed("no answer")
         if system == U.SORT:
             got = [c(model) if callable(c) else c for c in self.changes]
             self.listed = prompt.split("Listed already")[1].split("\n")[0] if "Listed already" in prompt else ""
@@ -246,13 +256,15 @@ class Update(unittest.TestCase):
         got, ended = U.reliefs([two, two], [one], lambda z: True)
         self.assertEqual([x["label"] for x in got], ["B", "A"])
         self.assertEqual(len({x["id"] for x in got}), 2)
+        got, _ = U.reliefs([one, one | {"law": "§ 10 Abs. 1", "id": "b"}], [], lambda z: True, [two | {"id": "boat"}, one | {"id": "bike", "law": "§ 10 no. 1"}])
+        self.assertEqual([x["id"] for x in got], ["bike"])             # told twice in other words, and known from another year
         self.assertTrue(U.over("für die Jahre 2027 und 2028", 2029))
         self.assertFalse(U.over("ab dem Jahr 2027", 2029) or U.over("für die Jahre 2027 und 2028", 2028))
 
     def test_a_change_that_starts_later_is_asked_about_when_it_starts(self):
         self.changes = [self.relief() | {"quote": "Der Abzug von Vorsorgeaufwendungen", "effect": "other", "rule": None}]
         book = later(p10=("(2b)", "Der Abzug von Vorsorgeaufwendungen\n(2b)"))
-        L.keep(2027, book)
+        R.save(R.raw(2027) | {"law": L.keep(2027, book)})
         r, _, _ = self.find(book, 2028, "2028-01-10")                 # § 52 names 31 December 2027 for a part of § 10
         self.assertIn("Bicycle", [x["title"] for x in r["changes"]])
 
@@ -262,11 +274,93 @@ class Update(unittest.TestCase):
         self.assertEqual([x["title"] for x in r["changes"]], ["Pension account for children", "Children in the EU"])
         self.assertEqual([x["title"] for x in r["not_covered"]], ["New private pension saving", "Children in the EU"])
         self.assertIn("New private pension saving", self.listed)
-        with mock.patch.object(U, "new_law", side_effect=runtimes.RuntimeFailed("no answer")):
-            r, _, _ = self.find(self.new_text(), day="2027-01-21", save=True)
-        self.assertEqual([x["title"] for x in r["not_covered"]][-1], U.FAILED)
-        r, _, _ = self.find(self.new_text(), day="2027-01-22")
-        self.assertNotIn(U.FAILED, [x["title"] for x in r["not_covered"]])
+
+    def test_changes_that_could_not_be_read_are_looked_at_again(self):
+        self.changes, text = [self.relief()], self.new_text()
+        self.no_answer = lambda prompt: "Known amounts" in prompt
+        r, _, _ = self.find(text, day="2027-02-01", save=True)
+        self.assertEqual(([x["title"] for x in r["not_covered"]][-1], r["extra"], r["law"]), (R.FAILED, [], R.raw(2026)["law"]))
+        rules = lambda day: R.Rules(r | {"checked": "2028-02-01", "text_read": "2028-02-01", "pending": []}) if self.on(day) else None
+        self.assertEqual((rules("2028-02-01").open, rules("2028-02-01").early, rules("2028-02-02").early), ("the changes of the law could not be read.", False, True))
+        self.on(DAY)
+        self.no_answer = None
+        r, _, _ = self.find(text, day="2027-02-02", save=True)
+        self.assertEqual(([x["label"] for x in r["extra"]], R.failed(r)), (["Bicycle (Fahrrad)"], False))
+        self.assertNotEqual(r["law"], R.raw(2026)["law"])
+
+    def test_one_part_that_fails_does_not_lose_the_others(self):
+        real, more = U.changed, lambda a, b: (lambda x, y: (x, y + "\n" + "x" * 40000))(*real(a, b))
+        self.changes = [self.relief(), self.relief() | {"id": "p9a", "title": "Lump sum", "quote": "1 430 Euro", "effect": "other", "rule": None}]
+        text = later(p10=("(2b)", "99. 50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro;\n(2b)"), p9a=("1 230 Euro", "1 430 Euro"))
+        self.no_answer = lambda prompt: '<change id="p9a"' in prompt
+        with mock.patch.object(U, "changed", more):
+            r, _, _ = self.find(text)
+        self.assertEqual(([x["label"] for x in r["extra"]], R.failed(r)), (["Bicycle (Fahrrad)"], True))
+        self.no_answer = lambda prompt: self.model == "opus" and "Known amounts" in prompt                    # the second reading fails
+        r, _, _ = self.find(text)
+        self.assertEqual((r["extra"], R.failed(r), "Bicycle" in [x["title"] for x in r["changes"]]), ([], True, False))        # not listed: the next time it is asked about again
+
+    def test_rules_find_the_text_they_were_read_from(self):
+        book = later(p9a=("1 230 Euro", "1 430 Euro"))
+        self.said = {"employee_lump": (1430, "ein Arbeitnehmer-Pauschbetrag von 1 430 Euro")}
+        self.find(book, save=True)
+        R.undo(2027)                                                    # back to 1,230 and to the text it was read from
+        r, _, _ = self.find(book, save=True)
+        self.assertEqual((r["values"]["employee_lump"]["v"], r["values"]["employee_lump"]["s"]), (1430, "read"))
+        self.assertEqual(L.text(r["law"])["laws"], book["laws"])
+        self.assertIsNone(L.text("text_unknown") or L.text(None))
+        for y in (2026, 2027):
+            self.assertEqual(L.text(__import__("json").loads((R.BUILTIN / f"{y}.json").read_text("utf8"))["law"]), BOOK)
+
+    def test_a_new_relief_is_found_after_the_year_before_was_looked_up(self):
+        self.find(self.new_text(), 2026, save=True)                     # nothing of it counts in 2026
+        self.changes = [self.relief()]
+        r, _, _ = self.find(self.new_text(), 2027)
+        self.assertEqual([x["label"] for x in r["extra"]], ["Bicycle (Fahrrad)"])
+
+    def test_a_relief_that_ends(self):
+        self.changes = [self.relief()]
+        r, _, _ = self.find(self.new_text(), day="2027-02-01", save=True)
+        self.changes = []
+        got = lambda more, year=2028: [x["label"] for x in self.find(later(p10=("(2b)", "99. 50 Prozent der Aufwendungen für ein Fahrrad, höchstens 600 Euro;\n(2b)"), p52=("\n(5)", "\n" + more + "\n(5)")), year, f"{year}-01-10")[0]["extra"]]
+        self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2028 anzuwenden."), ["Bicycle (Fahrrad)"])
+        self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), [])
+        self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 98 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), ["Bicycle (Fahrrad)"])
+        self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 in der am 1. Juni 2020 geltenden Fassung ist letztmals für den Veranlagungszeitraum 2020 anzuwenden."), ["Bicycle (Fahrrad)"])
+
+    def test_the_last_year_in_a_sentence(self):
+        for q, last in {"für die Jahre 2027 und 2028": 2028, "die nach dem 31. Dezember 2026 und vor dem 1. Januar 2029 angeschafft werden": 2028, "vor dem 1. Oktober 2029 gestellten Bauantrags": 2029,
+                        "in der Zeit vom 26. Oktober 2022 bis zum 31. Dezember 2028": 2028, "§ 3 Nummer 37 ist letztmals für den Veranlagungszeitraum 2030 anzuwenden": 2030,
+                        "nach dem 31. Dezember 2026 angeschaffte Fahrräder": None, "ab dem Jahr 2027": None, "bis 2028 100 Euro und ab 2029 50 Euro": None, "bis zu 2000 Euro im Jahr": None,
+                        "in der Fassung des Gesetzes vom 16. September 2022 (BGBl. I S. 1454)": None, "höchstens 600 Euro": None}.items():
+            self.assertEqual([U.over(q, y) for y in (last or 2039, (last or 2039) + 1)], [False, last is not None], q)
+        self.assertEqual([U.place(x) for x in ("§ 3 Nr. 37 EStG", "§ 10(1) sentence 1 no. 99", "§ 10 Absatz 1 Satz 2 und 3 Nummer 5 ist", "(8d) § 4k in der", "x")],
+                         [("3", "", "37"), ("10", "1", "99"), ("10", "1", "5"), ("4k", "", ""), ("", "", "")])
+
+    def test_an_answer_with_an_unexpected_field(self):
+        self.assertIn("unexpected field", U.proven("afa", [{"from": 0, "rate": 0.02, "note": "old houses"}], "2 Prozent der Kosten", "2 Prozent der Kosten"))
+
+    def test_stop_undo_and_switch_while_rules_are_looked_up(self):
+        self.changes = [self.relief()]
+        r, _, _ = self.find(self.new_text(), day="2027-02-01", save=True)
+        rid, real = r["extra"][0]["id"], U.news
+
+        def meanwhile(*a, **k):                                          # the last step of a look-up
+            self.do()
+            return real(*a, **k)
+        with mock.patch.object(U, "news", meanwhile), mock.patch.object(server, "a_rules", lambda b: None):
+            self.do = lambda: server.a_rule_switch({"year": 2027, "rule": rid, "on": False})
+            r, _, _ = self.find(self.new_text(), day="2027-03-01", save=True)
+            self.assertEqual([x["on"] for x in r["extra"]], [False])
+
+            def undo():
+                with self.assertRaisesRegex(ValueError, "Stop the look-up"):
+                    server.a_rules_undo({"year": 2027})
+                U.JOBS[2027]["stop"] = True
+            self.do, before = undo, R.raw(2027)
+            with mock.patch.object(L, "today", lambda: self.new_text() | {"read": "2027-04-01"}):
+                self.assertIn("Nothing was changed", U.run(2027, "claude", "sonnet")["error"])
+            self.assertEqual(R.raw(2027), before)
 
     def test_a_past_year_without_a_kept_text_is_refused(self):
         with self.assertRaisesRegex(ValueError, "only today's law"):
@@ -281,6 +375,12 @@ class Update(unittest.TestCase):
         self.assertIsNotNone(L.kept(2027))
         R.undo(2027)
         self.assertEqual(R.get(2027)["employee_lump"], 1230)
+
+
+class Schema(unittest.TestCase):
+    def test_every_object_is_closed_for_codex(self):
+        rule = runtimes.strict(U.SORT_SCHEMA)["properties"]["changes"]["items"]["properties"]["rule"]
+        self.assertEqual((rule["type"], rule["additionalProperties"], len(rule["required"])), (["object", "null"], False, len(rule["properties"])))
 
 
 class Download(unittest.TestCase):

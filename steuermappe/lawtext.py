@@ -1,7 +1,7 @@
 """Reads German law from the official site of the Ministry of Justice (gesetze-im-internet.de). No other source is used.
 
 The site only shows the law in force today. So the text that belongs to a year is kept next to its rules
-(law/<year>.json.gz) and the next year is compared with it.
+(law/<year>.json.gz) and the next year is compared with it. Every rule file names the text its amounts were read from.
 Only public files are read, slowly, and kept for some hours. Nothing about the user is sent.
 """
 import datetime as dt, gzip, hashlib, html, io, json, re, ssl, sys, threading, time, urllib.request, zipfile, zlib
@@ -125,28 +125,37 @@ def dirs():
     return [Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "rules" / "law", store.ROOT / "law"]
 
 
+def load(f):
+    """-> (the own name of a kept text, the text)"""
+    try:
+        data = gzip.decompress(f.read_bytes())
+        return "text_" + hashlib.sha256(data).hexdigest()[:16], json.loads(data)
+    except (OSError, EOFError, ValueError, zlib.error):
+        return "", None
+
+
 def kept(year):
-    best = None
-    for d in dirs():
-        try:
-            b = json.loads(gzip.decompress((d / f"{int(year)}.json.gz").read_bytes()))
-            if not best or b["read"] >= best["read"]:
-                best = b
-        except (OSError, ValueError):
-            continue
-    return best
+    """The newest text that was kept for a year."""
+    found = [b for d in reversed(dirs()) for b in [load(d / f"{int(year)}.json.gz")[1]] if b]
+    return max(found, key=lambda b: b["read"], default=None)
 
 
-def pack(book):
-    return gzip.compress(json.dumps(book, ensure_ascii=False, sort_keys=True).encode(), mtime=0)
+def text(name):
+    """The text with this name, kept here or shipped with the app."""
+    places = [dirs()[1] / f"{name}.json.gz", *sorted(dirs()[0].glob("20[0-9][0-9].json.gz"))]
+    return next((b for f in places for n, b in [load(f)] if n == name), None)
 
 
 def keep(year, book):
-    f = dirs()[1] / f"{int(year)}.json.gz"
-    f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_bytes(pack(book))
-    store.replace(tmp, f)
+    """Keep the text of a year, and once under its own name: rules must always find the text they were read from. -> that name"""
+    data = json.dumps(book, ensure_ascii=False, sort_keys=True).encode()
+    name = "text_" + hashlib.sha256(data).hexdigest()[:16]
+    for n in (name, int(year)):
+        f = dirs()[1] / f"{n}.json.gz"
+        f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        f.with_suffix(".tmp").write_bytes(gzip.compress(data, mtime=0))
+        store.replace(f.with_suffix(".tmp"), f)
+    return name
 
 
 def before(year):

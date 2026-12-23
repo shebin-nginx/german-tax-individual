@@ -57,7 +57,7 @@ def evidence(text, ext=""):
 
 def look(path, h):
     """Evidence of one file, kept by content (h) so that a second look is free."""
-    e = store.cached(f"look5-{h}")
+    e = store.cached(f"look6-{h}")
     if e is None:
         ext, scan = Path(path).suffix.lower(), False
         text = documents.text_of(path)
@@ -65,7 +65,7 @@ def look(path, h):
             with tempfile.TemporaryDirectory(prefix="steuermappe-") as w:
                 text, scan = documents.read(path, w)["text"], True
         e = {**evidence(text, ext), "scan": scan}
-        store.cache(f"look5-{h}", e)
+        store.cache(f"look6-{h}", e)
     return e
 
 
@@ -131,6 +131,9 @@ def decide(rel, e):
     return out([], "Scan without readable text" if not e["text"] else "No year found in the paper", False)
 
 
+CHANGED = "The file was changed. Is this still right?"
+
+
 # ---- the folder record -------------------------------------------------------
 def fid(folder):
     return store.case_id(folder, "folder")
@@ -185,6 +188,11 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
     for rel, x in old["files"].items():
         if rel not in out and (rel in left or rel.startswith(closed)):
             out[rel] = {k: v for k, v in x.items() if k != "copy_of"}
+    here = {x["sha"] for x in out.values()}
+    for rel, x in out.items():                       # the same file with new content: the choice goes along, but is asked again
+        was = old["files"].get(rel) or {}
+        if x["by"] == "look" and x["sha"] and was.get("by") in ("you", "ai") and was["sha"] and was["sha"] not in here:
+            x.update({k: was[k] for k in ("years", "group", "by")}, sure=False, why=CHANGED)
     seen = {}
     tidy_first = lambda r: (not place_ok(r, out[r]), not any(years_in(d) == set(out[r]["years"]) for d in Path(r).parts[:-1]), len(r), r)
     for rel in sorted(out, key=tidy_first):          # keep the copy that already lies in the right place

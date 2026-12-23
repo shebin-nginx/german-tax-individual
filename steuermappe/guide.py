@@ -46,19 +46,27 @@ def rows(year, pr, facts, res):
         R("Hauptvordruck", "", "Assessment", "Einzelveranlagung" if res.get("better") == "separate" else "Zusammenveranlagung", "", "better option in this estimate")
     for w in people:
         q = pr.get(w) or {}
-        for j in q.get("jobs") or []:
+        work = E.at_work(q)
+        for j in work.get("jobs") or []:
             if j.get("mini"):
                 continue
             e = j.get("employer") or "Employer"
             R("Anlage N", pn(w), f"{e}: days travelled to work", j.get("office_days") or 0, "", f"{j.get('km') or 0} km one way" + (", by car" if j.get("car") else ""))
             if E.d(j.get("home_days")):
                 R("Anlage N", pn(w), f"{e}: home-office days (Tagespauschale)", j["home_days"])
+            if E.d(j.get("ticket")):
+                R("Anlage N", pn(w), f"{e}: tickets for public transport, whole year", j["ticket"], "tickets or bank statement")
+        home = work.get("second_home") or {}
+        if home.get("active"):
+            R(C["double_rent"][2], pn(w), "Second home: months / km between the homes / trips home", f"{home.get('months') or '?'} / {home.get('km') or '?'} / {home.get('trips') or 0}")
         if E.d(q.get("pension_free")) or q.get("pension_from"):
             R("Anlage R", pn(w), "Pension started in / fixed tax-free amount", f"{q.get('pension_from') or '?'} / {q.get('pension_free') or '?'}")
-        if E.d(q.get("trip_km")):
-            R("Anlage N", pn(w), "Business trips by own car, km driven", q["trip_km"], "", f"{p['km_trip']} EUR per km")
+        if E.d(work.get("trip_km")):
+            R("Anlage N", pn(w), "Business trips by own car, km driven", work["trip_km"], "", f"{p['km_trip']} EUR per km")
         if E.i(q.get("gdb")) or E.mark(q):
             R("Anlage Außergewöhnliche Belastungen", pn(w), "Degree of disability / mark", f"{E.i(q.get('gdb')) or '?'} / {E.mark(q) or 'none'}", "disability card or notice")
+        if E.i(q.get("care_level")):
+            R("Anlage Außergewöhnliche Belastungen", pn(w), "Care grade of the relative you nurse unpaid (Pflege-Pauschbetrag)", q["care_level"], "notice of the care insurance")
         meal = res["work"].get(w, {}).get("parts", {}).get("Meal allowance on business trips")
         if meal:
             R("Anlage N", pn(w), "Meal allowances (Verpflegungspauschalen)", meal, "", "domestic rates; other rates abroad")
@@ -70,8 +78,10 @@ def rows(year, pr, facts, res):
     refs = {str(h.get("id") or n): h.get("label") or f"Property {n + 1}" for n, h in enumerate(pr.get("homes") or [])}
     refs |= {str(r.get("id") or n): r.get("name") or f"Relative {n + 1}" for n, r in enumerate(pr.get("support") or [])}
     for (form, person, cat, ref), fs in sorted(group.items(), key=lambda x: (x[0][0], str(x[0][1]), x[0][2])):
-        R(form, pn(person), C[cat][0] + (f" ({refs[ref]})" if ref in refs else ""), sum((E.d(f["amount"]) for f in fs), D(0)),
-          "; ".join(sorted({f"{f['doc']} p.{f['page']}" if f.get("doc") else "entered by hand" for f in fs})), C[cat][3] + (" EStG" if C[cat][3].startswith("§") and " " not in C[cat][3][-5:] else ""))
+        part = [f"{year} is one part of {f['amount']} EUR ({f.get('vendor') or 'equipment'}, bought {f.get('date') or year}, {f['years']} years of use)" for f in fs if E.counted(f, year) != E.d(f["amount"])]
+        R(form, pn(person), C[cat][0] + (f" ({refs[ref]})" if ref in refs else ""), E.cents(sum((E.counted(f, year) for f in fs), D(0))) if part else sum((E.d(f["amount"]) for f in fs), D(0)),
+          "; ".join(sorted({f"{f['doc']} p.{f['page']}" if f.get("doc") else "entered by hand" for f in fs})),
+          ". ".join([C[cat][3] + (" EStG" if C[cat][3].startswith("§") and " " not in C[cat][3][-5:] else ""), *part]))
     for n, x in enumerate(res["properties"]):
         if x["costs"].get("Depreciation"):
             R("Anlage V", "", f"Depreciation (AfA) {x['label']}", x["costs"]["Depreciation"], "purchase contract")
@@ -79,6 +89,11 @@ def rows(year, pr, facts, res):
         R("Anlage Kind", pn(E.child_key(c, n)), "Born / months entitled to child benefit", f"{c.get('birth', '')} / {E.child_months(c, year)}")
         if E.studying(c):
             R("Anlage Kind", pn(E.child_key(c, n)), "In education at", c.get("study_place") or "?", "", "lives away from home" if c.get("away") else "lives at home")
+        if E.i(c.get("gdb")) or E.mark(c):
+            R("Anlage Kind", pn(E.child_key(c, n)), "Degree of disability / mark, transferred to you", f"{E.i(c.get('gdb')) or '?'} / {E.mark(c) or 'none'}", "disability card or notice")
+    for x in res["lines"]:
+        if x["key"] == "single_parent":
+            R("Anlage Kind", pn("A"), "Single-parent relief (Entlastungsbetrag für Alleinerziehende)", x["amount"].lstrip("-"), "child registered at your home", x["note"] or "no other adult in the home")
     return out
 
 
@@ -102,10 +117,13 @@ def to_html(year, rs, res, open_items):
     t = "".join(f"<tr><td>{e(r['form'])}</td><td>{e(r['person'])}</td><td>{e(r['field'])}</td><td class=n>{e(r['value'])}</td><td>{e(r['proof'])}</td><td>{e(r['note'])}</td></tr>" for r in rs)
     c = "".join(f"<tr><td>{e(l['label'])}</td><td class=n>{e(l['amount'])}</td><td>{e(l['law'])}</td><td>{e(l['note'])}</td></tr>" for l in res["lines"])
     w = "".join(f"<li>{e(x)}</li>" for x in res["warnings"])
+    money = lambda v: f"{'refund' if E.d(v) >= 0 else 'payment due'} of {abs(E.d(v))} EUR"
+    apart = res.get("better") == "separate"
     return f"""<!doctype html><meta charset=utf-8><title>Tax return {year}: entry sheet</title>
 <style>body{{font:13px/1.45 -apple-system,sans-serif;margin:32px;color:#1c2523}}table{{border-collapse:collapse;width:100%;margin:12px 0 28px}}td,th{{border-bottom:1px solid #d5dbd8;padding:5px 8px;text-align:left;vertical-align:top}}.n{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}</style>
 <h1>Tax return {year}: entry sheet</h1><p>Confirmed items only. {open_items} open {"item is" if open_items == 1 else "items are"} not in here. Estimate, not a tax bill and not tax advice.</p>
 <p>{e(basis(year))}</p>
 <h2>What to enter</h2><table><tr><th>Form<th>Person<th>Field<th>Value (EUR)<th>Proof<th>Note</tr>{t}</table>
-<h2>Calculation</h2><table>{c}<tr><th>Estimated {'refund' if E.d(res['refund']) >= 0 else 'payment due'}<th class=n>{abs(E.d(res['refund']))}<th><th></tr></table>
+{f'<p><b>Two separate returns are better in this estimate: {money(res["separate_refund"])} in total. Filing together gives a {money(res["refund"])}.</b></p>' if apart else ''}
+<h2>Calculation{' if you file together' if apart else ''}</h2><table>{c}<tr><th>Estimated {'refund' if E.d(res['refund']) >= 0 else 'payment due'}<th class=n>{abs(E.d(res['refund']))}<th><th></tr></table>
 {'<h2>Not covered or to check</h2><ul>' + w + '</ul>' if w else ''}"""

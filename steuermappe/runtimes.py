@@ -114,7 +114,7 @@ def strict(s):
     """OpenAI's strict schemas need every property required and nothing extra."""
     if isinstance(s, dict):
         s = {k: strict(v) for k, v in s.items()}
-        if s.get("type") == "object":
+        if "object" in (s.get("type") or []):    # also ["object", "null"]
             s["additionalProperties"] = False
             s["required"] = list(s["properties"])
     elif isinstance(s, list):

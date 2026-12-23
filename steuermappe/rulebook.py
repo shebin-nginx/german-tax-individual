@@ -12,6 +12,7 @@ from .spec import PROVISIONS, S
 BUILTIN = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "rules"
 KINDS = ("work", "special", "credit", "exempt")          # the only shapes a new rule can have
 FIRST = 2018
+FAILED = "The changes of the law could not be read"
 _cache, _lock = {}, threading.RLock()
 
 
@@ -222,6 +223,10 @@ def check(r):
     return r
 
 
+def failed(r):
+    return any(x.get("title") == FAILED for x in r.get("not_covered") or [])
+
+
 class Rules:
     """r["saver"] -> exact number. r.year, r.dates, r.extra, r.state, r.id"""
 
@@ -235,10 +240,12 @@ class Rules:
         # until the year is over parliament can still change its rules, also backwards: only a text read later proves them
         self.open = ("a law that was passed is not in the official text yet." if any(x.get("status") == "law" for x in self.pending) else
                      f"the law text was read before {self.year} was over." if (r.get("text_read") or self.checked) <= f"{self.year}-12-31" else
-                     "some amounts could not be proven." if any(e["s"] == "unproven" for e in r["values"].values()) else "")
+                     "some amounts could not be proven." if any(e["s"] == "unproven" for e in r["values"].values()) else
+                     "the changes of the law could not be read." if failed(r) else "")
         self.final = not self.open
-        # checked before the year began, or before it was over: time to look again
-        self.early = any(self.checked < f"{y}-01-01" <= dt.date.today().isoformat() for y in (self.year, self.year + 1))
+        # checked before the year began, or before it was over, or without the changes of the law: time to look again
+        today = dt.date.today().isoformat()
+        self.early = failed(r) and self.checked < today or any(self.checked < f"{y}-01-01" <= today for y in (self.year, self.year + 1))
         self.id = hashlib.sha256(json.dumps([r["values"], r.get("extra"), r["dates"]], sort_keys=True).encode()).hexdigest()[:12]
 
     def __getitem__(self, k):

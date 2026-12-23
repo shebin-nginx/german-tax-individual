@@ -1,4 +1,4 @@
-import tempfile, unittest
+import email.message, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 from steuermappe import documents as D, extract as X
@@ -41,6 +41,65 @@ class Reading(unittest.TestCase):
                 self.assertIn(word, r["typed"])
             self.assertIn("77,10", r["text"])
             self.assertNotIn("77,10", r["typed"])
+
+    def test_a_page_that_lies_on_its_side(self):
+        lines = ["Lohnsteuerbescheinigung 2025", "3. Bruttoarbeitslohn 50.000,00", "4. Lohnsteuer 8.123,45"]
+        with tempfile.TemporaryDirectory() as t:
+            for turn in (0, 90, 180, 270):
+                p = Path(t) / f"{turn}.pdf"
+                p.write_bytes(papers.pages(lines, turn=turn))
+                self.assertEqual([" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()], lines, turn)
+
+    def test_what_was_typed_into_a_form_is_read(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "form.pdf"
+            p.write_bytes(papers.form("1.234,56"))
+            before = p.read_bytes()
+            got = D.read(p, t)
+            self.assertIn("1.234,56", next(x for x in got["typed"].splitlines() if "Betrag" in x))
+            self.assertIn("Bezahlt am 05.11.2025", got["typed"])
+            self.assertEqual((got["images"], p.read_bytes()), ([], before))
+
+    def test_dates_and_amounts_of_a_spreadsheet(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.xlsx"
+            papers.sheet(p, [["Tag", "Was", "Betrag"], [45964, "Buch", 49.9], [45965.5, "Stift", 300], [45966, "Rest", 0.30000000000000004], [45967, "Kurs", 1.23456]], dates=[0])
+            self.assertEqual(D.text_of(p).splitlines()[1:], ["Tag | Was | Betrag", "2025-11-03 | Buch | 49.90", "2025-11-04 | Stift | 300", "2025-11-05 | Rest | 0.30", "2025-11-06 | Kurs | 1.23456"])
+            self.assertIn(4990, D.amounts(D.text_of(p)))
+
+    def test_a_mail_names_what_was_not_read(self):
+        m = email.message.EmailMessage()
+        m["Subject"], m["From"], m["Date"] = "Ihre Rechnung für März", "shop@example.org", "Mon, 03 Nov 2025 10:00:00 +0100"
+        m.set_content("Guten Tag,\nBetrag: 49,90 €")
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.eml"
+            p.write_bytes(m.as_bytes())
+            self.assertEqual(D.read(p, t)["note"], "")
+            m.add_alternative("<p>Betrag: <b>49,90 €</b></p>", subtype="html")
+            m.add_attachment(papers.pdf("Rechnung"), maintype="application", subtype="pdf", filename="Rechnung Müller.pdf")
+            p.write_bytes(m.as_bytes())
+            got = D.read(p, t)
+            for word in ("Ihre Rechnung für März", "03 Nov 2025", "Betrag: 49,90 €"):
+                self.assertIn(word, got["typed"])
+            self.assertNotIn("Content-Transfer", got["typed"])
+            self.assertIn("Not read: the attachment Rechnung Müller.pdf. Save it as a file in the folder", got["note"])
+            p.write_bytes(b"no mail at all\xff")
+            self.assertIn("no mail at all", D.text_of(p))
+
+    def test_pictures_with_more_shades_or_without_a_background(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            row = (3000).to_bytes(2, "little") * 20 + (60000).to_bytes(2, "little") * 20
+            Image.frombytes("I;16", (40, 20), row * 20).save(t / "deep.tiff")
+            clear = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
+            clear.paste((0, 0, 0, 255), (0, 0, 20, 20))
+            clear.save(t / "clear.png")
+            for name in ("deep.tiff", "clear.png"):
+                (im,), _ = D.picture(t / name, t)
+                with Image.open(t / im) as p:
+                    left, right = p.convert("L").getpixel((5, 10)), p.convert("L").getpixel((35, 10))
+                self.assertTrue(left < 40 and right > 215, (name, left, right))
 
     def test_the_ai_gets_the_text_and_the_pictures(self):
         asked = []
