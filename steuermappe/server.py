@@ -131,11 +131,18 @@ def across(live, theirs):
         x, y = day(k), day(f)
         return bool(x and y) or bool(x or y) and (x or y).month in (1, 2, 11, 12)
     line = lambda f: (f["doc"], f["cat"], f["amount"], f["date"])                    # one line of a paper can be accepted in both years
+    again, rest = [line(k) for k in theirs if k["status"] == "ok"], []
+    for f in live:                              # accepted in the other year: here it does not explain a bill any more, that bill was paid there
+        if f["status"] != "ok" and line(f) in again:
+            again.remove(line(f))
+            f["flags"].append("other_year")
+        else:
+            rest.append(f)
     others, taken = {}, set()
     for k in free(theirs):
         for w in worth(k):
             others.setdefault(w, []).append(k)
-    for f in free(live):
+    for f in free(rest):
         k = next((k for w in worth(f) for k in others.get(w, []) if id(k) not in taken and (same_payment(k, f) and turn(k, f) or line(k) == line(f))), None)
         if k:
             taken.add(id(k))

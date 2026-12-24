@@ -73,6 +73,14 @@ class CountedOnce(unittest.TestCase):
         S.mark_duplicates(x)
         self.assertEqual([i["flags"] for i in x], [[], [], ["duplicate"], ["duplicate"]])
 
+    def test_a_bank_line_accepted_in_the_next_year_still_explains_the_bill_of_december(self):
+        """Two AIs name two days of one line: booked on 3 January, value on 30 December"""
+        line = lambda **k: f("work_travel", 45, "bank.csv", "2025-01-03", "bank_statement", **k)
+        this, following = [f("work_travel", 45, "ticket.pdf", "2024-12-04"), {**line(), "day": "2024-12-30"}], [line(status="ok")]
+        S.mark_duplicates(this, [following])
+        S.mark_duplicates(following, [this])
+        self.assertEqual([len(S.usable(x, False)) for x in (this, following)], [0, 1])
+
     def test_the_confirmation_of_march_belongs_to_march(self):
         x = [f("support", 250, "bank.csv", f"2025-{m:02}-01", "bank_statement") for m in range(1, 6)] + [f("support", 250, "sent.pdf", "2025-03-01", "other")]
         S.mark_duplicates(x)
