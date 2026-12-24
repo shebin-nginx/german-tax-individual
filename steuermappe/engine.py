@@ -240,6 +240,9 @@ class Calc:
         if dh.get("active"):
             parts["Second home: rent"] = min(self.sp("double_rent", w), p["second_home_cap"] * max(0, min(12, i(dh.get("months")))))
             parts["Second home: trips home"] = km_cost(p, dh.get("km"), min(d(dh.get("trips")), D(52))) + self.sp("double_travel", w)
+        elif self.s("double_rent", w) or self.s("double_travel", w):
+            self.counts.update({f"double_rent {w}": Z, f"double_travel {w}": Z})
+            self.warn.append(f"{self.name(w)}: rent and trips home of a second home are not counted, because no second home is ticked under Jobs and commute.")
         for cat, lab in (("work_equipment", "Work equipment"), ("work_phone", "Phone and internet"), ("work_training", "Training"),
                          ("work_travel", "Business travel"), ("work_moving", "Work-related move"),
                          ("work_apply", "Applications"), ("work_other", "Other work costs")):
@@ -333,6 +336,7 @@ class Calc:
                 continue
             if (h.get("country") or "DE").upper() != "DE":
                 self.warn.append(f"Rental property abroad ({h.get('label') or n + 1}) is not in the estimate. A tax treaty decides whether it is exempt or credited.")
+                self.counts.update({f"{f['cat']} {f['ref']}": Z for f in self.facts if f["cat"].startswith("rent_") and f.get("ref") == (h.get("id") or str(n))})
                 continue
             ref = h.get("id") or str(n)
             inc = self.raw("rent_income", ref)
@@ -414,7 +418,7 @@ class Calc:
                 self.counts[f"childcare {ref}"] = cc = Z
             elif cc and c["age"] == p["childcare_age"] and not i(c.get("gdb")):
                 self.counts[f"childcare {ref}"] = cc = self.care_before_birthday(c)
-            care += min(cc * p["childcare_pct"], p["childcare_cap"] * c["factor"]) * half
+            care += min((cc * p["childcare_pct"]).quantize(D("0.01")), p["childcare_cap"] * c["factor"]) * half
             school += min(self.s("school_fee", ref) * p["school_pct"], p["school_cap"]) * half
         party = max(Z, self.s("donation_party") - self.party_base())
         party = min(party, p["party_deduct_cap"] * self.n)
@@ -441,8 +445,9 @@ class Calc:
         for f in self.facts:
             if f["cat"] == "childcare" and f.get("person") == c["key"]:
                 whole = not f.get("date") or f.get("kind") == "annual_certificate"
-                t += d(f["amount"]) * months / 12 if whole else d(f["amount"]) if f["date"] < day else Z
-        self.warn.append(f"Childcare for {c.get('name') or 'a child'} counts only until the {self.p['childcare_age']}th birthday. The app counted what was paid before {day}, and {months} of 12 months of yearly totals. Compare this with the invoices.")
+                first, last = (i(str(f.get(k))[5:7]) if str(f.get(k))[:4] == str(self.y) else m for k, m in (("from", 1), ("to", 12)))      # the months the certificate is for
+                t += d(f["amount"]) * max(0, min(months, last) - first + 1) / max(1, last - first + 1) if whole else d(f["amount"]) if f["date"] < day else Z
+        self.warn.append(f"Childcare for {c.get('name') or 'a child'} counts only until the {self.p['childcare_age']}th birthday. The app counted what was paid before {day}, and of totals for a longer time the share of the months before it. Compare this with the invoices.")
         return t
 
     def per(self, x):
@@ -474,6 +479,7 @@ class Calc:
         sup = self.pr.get("support") or []
         homes = households(sup)
         never = lambda r: r.get("relation") == "other" or r.get("relation") == "spouse" and self.couple
+        used = set()                                        # households in which somebody counts
         for n, r in enumerate(sup):
             home, nm = homes[str(r.get("id") or n)], r.get("name") or "relative"
             fx = [f for f in self.facts if f["cat"] == "support" and homes.get(str(f.get("ref") or "")) == home]
@@ -497,6 +503,10 @@ class Calc:
                     months = 13 - first
             own = max(Z, d(r.get("own_income")) - p["support_income_free"] * fac)
             cap = max(Z, ceil((p["tariff"]["free"] * fac - own) * months / 12))
+            if months and not cap:
+                self.warn.append(f"Support for {nm} is not counted: the person's own income uses up the maximum (§ 33a(1) sentence 5).")
+                continue
+            used.add(home)
             head = next(x for m, x in enumerate(sup) if str(x.get("id") or m) == home)
             heads = max(1, i(head.get("heads") or 1), sum(h == home for h in homes.values()))      # money sent to one household counts for everybody living there
             v = min(ceil(paid / heads), cap) * (D(len(self.who)) / 2 if self.couple else 1)
@@ -505,6 +515,7 @@ class Calc:
             if own and months < 12:
                 self.warn.append(f"Support for {nm}: the app spread this person's income evenly over the year. Only income from the {months} months with support counts.")
             self.warn.append(f"Support for {nm}: the tax office wants proof of need" + ("." if spouse else ", and applies an income-based limit (Opfergrenze) that this estimate leaves out."))
+        self.counts.update({f"support {r.get('id') or n}": Z for n, r in enumerate(sup) if homes[str(r.get("id") or n)] not in used})
         for c in self.kids:
             if c["age"] is not None and c["age"] >= 18 and studying(c) and c.get("away") and c["m"]:
                 m = min(c["m"], i(c.get("away_months") or 12))
@@ -581,10 +592,14 @@ class Calc:
             alone = lambda c: c["m"] if not died else min(c["m"], 13 - died) if c["age"] == 0 else max(0, c["m"] - died + 1)
             k = [c for c in self.kids if alone(c)]
             if k:
-                m = max(alone(c) for c in k)
+                # every month in which one of the children counts. Typed months can be any of the year, so they stay on their own
+                when = lambda c: {x for x in (range(13 - c["m"], 13) if c["age"] == 0 else range(1, c["m"] + 1)) if x >= died}
+                m = max(len(set().union(*(when(c) for c in k if c["age"] == 0 or c.get("months") in (None, "")))), *map(alone, k))
                 v = (p["single_parent"] + p["single_parent_more"] * (len(k) - 1)) * m / 12
                 gde -= v
                 self.line("single_parent", "Single-parent relief", -v, "§ 24b", f"for {m} of 12 months" if m < 12 else "")
+            if (died or len(self.kids) > 1) and (m if k else 0) < 13 - (died or 1) and any(c["age"] and c["m"] < 12 and c.get("months") not in (None, "") for c in self.kids):
+                self.warn.append(f"Single-parent relief: the app takes the months you entered for a child as the first ones of {y}. If they were other months, the relief can be higher.")
         own_gde = gde + more                                        # without the investment income: what decides whether a return is compulsory
         if self.personal:
             gde += self.line("cap_own", "Investment income at your personal rate", cap, "§ 32d(6)", "after the saver's allowance")
@@ -711,14 +726,18 @@ class Calc:
             if self.s(cat):
                 self.warn.append(msg)
         for f in self.facts:
+            left = f"{f['cat']} {f['cat'] not in ('childcare', 'school_fee') and f.get('ref') or f.get('person', 'joint')}"            # its row on the entry sheet
             if f["cat"] == "work_equipment" and d(f["amount"]) > gwg and not i(f.get("years")):
                 self.warn.append(f"{f.get('vendor') or 'Work equipment'} ({f['amount']} EUR) is above {gwg} EUR incl. VAT. Unless it is a computer, set the years of use to spread it.")
             if f["cat"].startswith("rent_") and str(f.get("ref") or "") not in {str(h.get("id") or n) for n, h in enumerate(self.pr.get("homes") or []) if h.get("use") == "let"}:
                 self.warn.append(f"Rental item {f.get('vendor') or f['cat']} ({f['amount']} EUR) is not linked to a let property, so it is not counted.")
+                self.counts[left] = Z
             if f["cat"] in ("childcare", "school_fee") and f.get("person") not in {c["key"] for c in self.kids}:
                 self.warn.append(f"{f.get('vendor') or f['cat']} ({f['amount']} EUR) is not linked to a child, so it is not counted.")
+                self.counts[left] = Z
             if f["cat"] == "support" and str(f.get("ref") or "") not in {str(r.get("id") or n) for n, r in enumerate(self.pr.get("support") or [])}:
                 self.warn.append(f"Transfer of {f['amount']} EUR is not linked to a supported relative, so it is not counted.")
+                self.counts[left] = Z
 
 
 def cheaper(*case):

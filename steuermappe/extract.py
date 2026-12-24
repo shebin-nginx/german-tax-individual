@@ -6,7 +6,7 @@ from .sorter import GROUPS
 from .catalog import C, OFFICE, cats
 from .engine import child_key
 
-VERSION = "10"
+VERSION = "11"
 KINDS = ["annual_wage_statement", "tax_assessment", "tax_return_copy", "payslip", "german_bank_tax_certificate", "foreign_bank_or_broker_statement", "annual_certificate", "invoice_or_receipt", "bank_statement", "other"]
 CHUNK = 45000
 
@@ -172,7 +172,7 @@ def to_facts(res, rel, sha, year, profile, years=()):
 
 def decided(f):
     """A person accepted it, left it out or corrected it, in this tax year."""
-    return not f.get("proposal") and bool(f["status"] != "new" or f.get("edited") or f.get("person_set") or f.get("ref_set") or f.get("was"))
+    return not f.get("proposal") and f["cat"] not in OFFICE and bool(f["status"] != "new" or f.get("edited") or f.get("person_set") or f.get("ref_set") or f.get("was"))
 
 
 def proposal(f):

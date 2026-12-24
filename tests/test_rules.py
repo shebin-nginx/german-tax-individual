@@ -262,6 +262,19 @@ class Update(unittest.TestCase):
         self.assertTrue(U.over("für die Jahre 2027 und 2028", 2029))
         self.assertFalse(U.over("ab dem Jahr 2027", 2029) or U.over("für die Jahre 2027 und 2028", 2028))
 
+    def test_two_numbers_with_one_sentence_are_two_reliefs(self):
+        """Like § 34g no. 1 and no. 2: one maximum, named once, for both"""
+        one = {"id": "a", "law": "§ 34h no. 1", "u": "u", "q": "höchstens 600 Euro, jeweils nach den Nummern 1 und 2", "kind": "credit", "pct": .5, "cap": 600, "per": "person", "label": "A"}
+        two = one | {"id": "b", "law": "§ 34h no. 2", "label": "B"}
+        self.assertEqual([{x["label"] for x in U.reliefs(new, old, lambda z: True)[0]} for new, old in (([one, two], []), ([two], [one]))], [{"A", "B"}] * 2)
+
+    def test_the_question_says_from_when_the_text_counts(self):
+        """§ 52(1): a change without a sentence of its own"""
+        asked, real = [], self.ask
+        with mock.patch.object(runtimes, "ask", lambda rt, model, system, prompt, schema, **k: (asked.append(prompt), real(rt, model, system, prompt, schema, **k))[1]):
+            self.find(self.new_text())
+        self.assertTrue(any("Application rule for every change" in p and "erstmals für den Veranlagungszeitraum" in p for p in asked))
+
     def test_a_change_that_starts_later_is_asked_about_when_it_starts(self):
         self.changes = [self.relief() | {"quote": "Der Abzug von Vorsorgeaufwendungen", "effect": "other", "rule": None}]
         book = later(p10=("(2b)", "Der Abzug von Vorsorgeaufwendungen\n(2b)"))
@@ -327,6 +340,10 @@ class Update(unittest.TestCase):
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2028 anzuwenden."), ["Bicycle (Fahrrad)"])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), [])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 ist erstmals für den Veranlagungszeitraum 2026 und letztmalig für den Veranlagungszeitraum 2027 anzuwenden."), [])
+        for last in ("§ 10 Absatz 1 Nummer 98 und 99 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden.", "§ 10 Absatz 1 Nummer 99 ist bis zum 31. Dezember 2027 anzuwenden.",
+                     "§ 10 Absatz 1 Nummer 99 ist für nach dem 31. Dezember 2026 und vor dem 1. Januar 2028 angeschaffte Fahrräder anzuwenden.",
+                     "Der Abzug nach § 10 Absatz 1 Nummer 99 kann letztmalig für den Veranlagungszeitraum 2027 geltend gemacht werden."):
+            self.assertEqual(got(f"(4a) {last}"), [], last)
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 98 ist letztmals für den Veranlagungszeitraum 2027 anzuwenden."), ["Bicycle (Fahrrad)"])
         self.assertEqual(got("(4a) § 10 Absatz 1 Nummer 99 in der am 1. Juni 2020 geltenden Fassung ist letztmals für den Veranlagungszeitraum 2020 anzuwenden."), ["Bicycle (Fahrrad)"])
 
@@ -375,6 +392,13 @@ class Update(unittest.TestCase):
                 for y in order:
                     self.find(text, y, "2027-12-20", save=True)
             self.assertEqual([[x["label"] for x in R.raw(y)["extra"]] for y in (2027, 2028)], [[], ["Bicycle (Fahrrad)"]], order)
+        shutil.rmtree(store.ROOT / "rules", True)
+        shutil.rmtree(store.ROOT / "law", True)
+        self.changes = []
+        for y in (2027, 2028):                                           # overlooked in 2028
+            self.find(text, y, "2027-12-20", save=True)
+        self.changes = [new]
+        self.assertEqual([x["label"] for x in self.find(text, 2028, "2027-12-28")[0]["extra"]], ["Bicycle (Fahrrad)"])
 
     def test_the_same_relief_after_undo(self):
         """Accepted papers point to its id."""

@@ -27,21 +27,43 @@ def day(f):
         return None
 
 
+def worth(f):
+    """The amount now, and as it was read: the person may have entered the work share of a bill."""
+    return {engine.d(f["amount"]), engine.d((f.get("orig") or f["amount"]).split()[-1])}
+
+
 def same_payment(a, b):
     """The same money in two papers: a copy, or an invoice and the bank line that paid it. What is still unclear may be anything."""
     both = {a["cat"], b["cat"]}
-    if a["doc"] == b["doc"] or len(both) > 1 and not both & UNCLEAR or engine.d(a["amount"]) != engine.d(b["amount"]):
+    read = [{f["cat"], *(f.get("orig") or "").split()[:1]} for f in (a, b)]
+    if a["doc"] == b["doc"] or not read[0] & read[1] and not both & UNCLEAR or not worth(a) & worth(b):
         return False
     if a["person"] != b["person"] and all(f["person"].startswith("child:") for f in (a, b)):
         return False                            # two children cost the same
+    if a.get("ref") and b.get("ref") and a["ref"] != b["ref"] or {a["person"], b["person"]} == {"A", "B"} and all(f.get("kind") in ("annual_wage_statement", "annual_certificate") for f in (a, b)):
+        return False                            # two relatives, two flats, or two certificates with two names
     x, y = day(a), day(b)
     if not x or not y:
         return True
     bank = [f.get("kind") == "bank_statement" for f in (a, b)]
-    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 3 if both <= TRANSFER else 10)       # money sent on two days was sent twice
+    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 3 if both <= TRANSFER or all(bank) else 6)       # money sent on two days was sent twice
 
 
-WAGE = ("wage_", "pension_", "health_e", "care_e", "unemp_ee")
+WAGE = ("wage_", "pension_", "health_e", "care_e", "unemp_ee", "severance", "benefit")
+
+
+YEARLY = {"childcare", "school_fee", "insurance_other", "ruerup", "riester", "health_private", "donation", "union", "health_ee", "care_ee", "child_health", "donation_party", "pension_income", "benefit", "rent_interest"}
+
+
+def contains(k, f):
+    """k is the paper for the whole year, f a payment, a month or a quarter of the same thing."""
+    if k["cat"] != f["cat"] or k["doc"] == f["doc"] or k["person"] != f["person"] and "joint" not in (k["person"], f["person"]) or f.get("kind") in ("annual_certificate", "annual_wage_statement", "german_bank_tax_certificate"):
+        return False
+    if k.get("kind") == "annual_wage_statement":
+        return f.get("kind") == "payslip"
+    if k.get("kind") == "foreign_bank_or_broker_statement":
+        return bool(k.get("from") and f.get("from")) and k["from"] <= f["from"] and f["to"] <= k["to"] and (k["from"], k["to"]) != (f["from"], f["to"])
+    return k["cat"] in YEARLY if k.get("kind") == "annual_certificate" else k.get("kind") == "german_bank_tax_certificate" and k["cat"].startswith("cap_")
 
 
 def overlap(live):
@@ -62,15 +84,27 @@ def overlap(live):
 def twins(live):
     """[(the one that counts, the same money again)]. The accepted one counts, then the better proof: certificate, invoice, bank line."""
     rank = lambda f: (f["status"] != "ok", f["cat"] in UNCLEAR, {"bank_statement": 2, "payslip": 2}.get(f.get("kind"), 1), f["doc"], f["date"])
-    kept, used, out = {}, set(), []
-    for f in sorted(live, key=rank):
-        near = kept.setdefault(engine.d(f["amount"]), [])
-        twin = next((k for k in sorted(near, key=lambda k: abs(((day(k) or dt.date.min) - (day(f) or dt.date.min)).days)) if (id(k), f["doc"]) not in used and same_payment(k, f)), None)
-        if twin:
-            used.add((id(twin), f["doc"]))      # one invoice explains one line per paper
-            out.append((twin, f))
-        else:
-            near.append(f)
+    live, equal, out = sorted(live, key=rank), {}, []
+    for n, f in enumerate(live):
+        for w in worth(f):
+            equal.setdefault(w, []).append((n, f))
+
+    def apart(k, f):                            # a bill comes before its payment: one that was written later is less likely
+        x, y = day(k), day(f)
+        if not x or not y:
+            return 10 ** 6
+        bank = [g.get("kind") == "bank_statement" for g in (k, f)]
+        return abs((x - y).days) * (3 if bank[0] != bank[1] and (x < y) == bank[0] else 1)
+    group = {n: [(n, f)] for n, f in enumerate(live)}
+    for _, n, m in sorted({(apart(k, f), n, m) for fs in equal.values() for n, k in fs for m, f in fs if n < m and same_payment(k, f)}):
+        a, b = group[n], group[m]
+        if a is not b and all(same_payment(k, f) for _, k in a for _, f in b):       # also: at most one amount per paper
+            a += b
+            group.update({x: a for x, _ in b})
+    for n, f in enumerate(live):
+        head = min(group[n], key=lambda t: t[0])
+        if head[0] != n:
+            out.append((head[1], f))
     return out
 
 
@@ -84,17 +118,21 @@ def across(live, theirs):
 
     def free(fs):                               # without what its own year explains: a copy, and an invoice together with the bank line that paid it
         off = {id(x) for k, f in twins(fs) for x in ((k, f) if bank(k) != bank(f) else (f,))}
-        return [f for f in fs if day(f) and id(f) not in off]
+        return [f for f in fs if id(f) not in off]
+
+    def turn(k, f):                             # one of them has no day: then the other one must be from around New Year
+        x, y = day(k), day(f)
+        return bool(x and y) or bool(x or y) and (x or y).month in (1, 2, 11, 12)
     line = lambda f: (f["doc"], f["cat"], f["amount"], f["date"])                    # one line of a paper can be accepted in both years
-    others = {}
+    others, taken = {}, set()
     for k in free(theirs):
-        others.setdefault(engine.d(k["amount"]), []).append(k)
+        for w in worth(k):
+            others.setdefault(w, []).append(k)
     for f in free(live):
-        near = others.get(engine.d(f["amount"]), [])
-        k = next((k for k in near if same_payment(k, f) or line(k) == line(f)), None)
+        k = next((k for w in worth(f) for k in others.get(w, []) if id(k) not in taken and (same_payment(k, f) and turn(k, f) or line(k) == line(f))), None)
         if k:
-            near.remove(k)
-            if f["status"] != "ok" and (k["status"] == "ok" or (bank(k), day(k)) > (bank(f), day(f))):
+            taken.add(id(k))
+            if f["status"] != "ok" and (k["status"] == "ok" or (bank(k), day(k) or dt.date.min) > (bank(f), day(f) or dt.date.min)):
                 f["flags"].append("other_year")
 
 
@@ -118,7 +156,7 @@ def mark_duplicates(facts, near=()):
     for fs in near:
         across(live, alive(fs))
     overlap(live)
-    annual = {(f["cat"], f["person"]) for f in live if f.get("kind") == "annual_certificate"}
+    whole = [f for f in live if f.get("kind") in ("annual_certificate", "annual_wage_statement", "german_bank_tax_certificate", "foreign_bank_or_broker_statement")]
     for f in live:
         if f["status"] == "ok" or "duplicate" in f["flags"]:
             continue
@@ -126,7 +164,7 @@ def mark_duplicates(facts, near=()):
             f["flags"].append("payslip")
         elif f.get("kind") == "bank_statement" and f["cat"] in ("craftsman", "energy"):
             f["flags"].append("labour")     # a bank line never shows the labour share
-        elif f.get("kind") != "annual_certificate" and (f["cat"], f["person"]) in annual and f["cat"] in ("childcare", "school_fee", "insurance_other", "ruerup", "riester", "health_private", "donation", "union"):
+        elif any(contains(k, f) for k in whole) or f in whole and any(k["status"] == "ok" and contains(f, k) for k in live):
             f["flags"].append("in_total")
 
 
@@ -179,7 +217,9 @@ def folder_view(fid):
     x = sorter.load(fid)
     if not x:
         raise ValueError("Folder not found. Choose it again.")
-    have = {c["year"]: c for c in store.cases(x["folder"])}
+    have = {c["year"]: c if c["profile"].get("status") else store.open_case(x["folder"], c["year"]) for c in store.cases(x["folder"])}
+    for c in have.values():
+        extract.rematch(c["facts"], c["profile"])
     count = {}
     for f in x["files"].values():
         for y in f["years"]:
@@ -252,14 +292,19 @@ def put_aside(cs, c, sha, mine):
 def put(cs, c, rel, sha, res, by, years):
     """Take over the amounts of one paper into one tax year. What the person decided stays. cs: every tax year of the folder."""
     was = c["docs"].get(rel) or {}
-    if was.get("sha") == sha and was.get("by") == by and was.get("state") == "read" and was.get("years") == years:
+    if was.get("sha") == sha and was.get("by") == by and was.get("state") == "read" and was.get("years") == years and was.get("reading") == extract.VERSION:
         return
-    c["docs"][rel] = {"sha": sha, "state": "read", "by": by, "years": years, **{k: res.get(k) for k in ("doc_type", "summary", "pages", "note", "scan", "kind")}}
+    c["docs"][rel] = {"sha": sha, "state": "read", "by": by, "reading": extract.VERSION, "years": years, **{k: res.get(k) for k in ("doc_type", "summary", "pages", "note", "scan", "kind")}}
     here, own = [f for f in c["facts"] if f["doc"] == rel], lambda f: f["id"].startswith(sha[:12])
     mine = here if "years" in was else [f for f in c["facts"] if own(f)]                 # "years": it was read before, even if the last try failed
     if was.get("years") != years:
         known = {f["id"] for f in mine if extract.decided(f)}
         mine = mine + [f for f in aside(cs, c, sha) if f["id"] not in known]
+    for o in cs:
+        if o is not c and o["year"] in years:       # another AI may name a day in the next year: what was decided there is asked here
+            theirs = [f for f in o["facts"] if own(f) and extract.decided(f) and extract.day(f)[:4] == str(o["year"])]
+            named = {id(k) for k, _ in extract.pairs(theirs, extract.to_facts(res, rel, sha, o["year"], o["profile"], years))} if theirs else ()
+            mine = mine + [extract.proposal(f) for f in theirs if id(f) not in named]
     for f in mine:
         if f.get("was") and own(f) and was.get("years") != years:            # it was gone for a while, or in another year, and is back as it was
             f["status"], f["flags"] = f.pop("was")
@@ -305,6 +350,9 @@ def sync(x, newer={}):
                 asked = [k for k in c["facts"] if k["doc"] == rel and k.get("proposal")]
                 if asked:
                     c.setdefault("aside", {})[d["sha"]] = asked
+                mine = [extract.proposal(k) for k in c["facts"] if k["doc"] == rel and extract.decided(k)]
+                if other and mine:              # its new year asks about it
+                    c.setdefault("aside", {})[f["sha"]] = mine
                 c["facts"] = [k for k in c["facts"] if k["doc"] != rel or extract.decided(k)]
                 for k in c["facts"]:
                     if k["doc"] == rel:
@@ -340,7 +388,8 @@ def read(fid, years, runtime, model):
         x = sorter.load(fid)
         with store.LOCK:
             for y in years:
-                c = store.open_case(x["folder"], y)
+                store.open_case(x["folder"], y)
+            for c in store.cases(x["folder"]):      # also the other years: a paper of two years needs one reading, not two that disagree about a day
                 c["runtime"], c["model"] = runtime, model
                 store.save(c)
             sync(x)
@@ -369,11 +418,11 @@ def read(fid, years, runtime, model):
                 g = now["files"].get(rel)
                 if g and res:
                     seen, g["sha"] = res.get("years") or [], h
-                    if (g["by"] == "look" or g["by"] == "ai" and g["why"] == sorter.CHANGED) and seen and (not g["sure"] or not g["years"]):
+                    if (g["by"] == "look" or g["by"] == "ai" and (g["why"] == sorter.CHANGED or not g["years"])) and seen and (not g["sure"] or not g["years"]):
                         g.update(years=seen, by="ai", sure=True, why="The AI read it", group=res["group"] if res.get("group") in sorter.GROUPS else g["group"])
                     elif g["by"] == "look" and seen and not set(seen) & set(g["years"]):
-                        g.update(sure=False, why=f"{g['why']}, but the AI says {', '.join(map(str, seen))}. Please check")
-                    elif g["by"] == "look":             # a paper of one year that also names payments of another one
+                        g.update(sure=False, by="ai", why=f"{g['why']}, but the AI says {', '.join(map(str, seen))}. Please check")
+                    elif g["by"] != "you":              # a paper of one year that also names payments of another one
                         more = {int(k["date"][:4]) for k in res["facts"] if k["date"]} & set(seen) - set(g["years"])
                         if more:
                             g.update(years=sorted({*g["years"], *more}), by="ai", why=f"{g['why']}. The AI also found amounts of {', '.join(map(str, sorted(more)))}")
@@ -615,6 +664,7 @@ def a_case(b):
             store.save(c)
             sync(x)
             c = store.load(c["id"])
+        extract.rematch(c["facts"], c["profile"])       # the answers may have been copied from another year just now
         mark(c)                                 # something may have been accepted in the year next to it
         store.save(c)
     return view(store.load(c["id"]))
@@ -634,8 +684,9 @@ def a_profile(b):
             c.pop("carried", None)
         extract.rematch(c["facts"], c["profile"])
         mark(c)
+        v = view(c)                             # first: an answer the calculation cannot take must not be kept, or the year never opens again
         store.save(c)
-    return view(c)
+    return v
 
 
 def a_stop(b):
@@ -748,6 +799,10 @@ def a_convert(b):
     c = need(b)
     f = next(x for x in c["facts"] if x["id"] == b["fact"])
     eur, note = rates.convert(f["currency"], engine.d(f["amount"]), f["date"], c["year"], f["cat"], f.get("kind"))
+    paid = [k for k in c["facts"] if k.get("kind") == "bank_statement" and k["currency"] == "EUR" and k["status"] != "no" and abs(engine.d(k["amount"]) - eur) <= eur / 20 and same_payment({**f, "amount": k["amount"], "orig": ""}, k)]
+    if paid:                                    # the bank line of this bill says what it cost
+        k = min(paid, key=lambda k: abs(engine.d(k["amount"]) - eur))
+        eur, note = engine.d(k["amount"]), f"{f['amount']} {f['currency']}, as the bank took it: {k['doc']}."
     return a_fact({"id": c["id"], "fact": {"id": f["id"], "amount": str(eur), "currency": "EUR", "note": f"{note} {f['note']}".strip()}})
 
 

@@ -18,6 +18,10 @@ class Reading(unittest.TestCase):
             self.assertIn(c, a)
         self.assertNotIn(7654, D.amounts("Rechnung 7654 Betrag 12,00"))
 
+    def test_an_exchange_rate_is_no_wage_statement(self):
+        self.assertNotIn(1250, D.amounts("Gesendet: 1250 EUR, 1 EUR = 1.08235 USD"))
+        self.assertIn(12300, D.amounts("Lohnsteuerbescheinigung\n12300 1.08235"))
+
     def test_nothing_is_skipped_silently_and_links_are_not_followed(self):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
@@ -57,6 +61,25 @@ class Reading(unittest.TestCase):
                 self.assertEqual([" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()], lines, turn)
                 p.write_bytes(papers.pages(lines, turn=turn).replace(b"/Rotate %d" % turn, b"/Rotate %d" % ((turn + 90) % 360)))       # shown on its side: the letters decide
                 self.assertEqual([" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()], lines, turn)
+
+    def rows(self, data):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "a.pdf"
+            p.write_bytes(data)
+            return [" ".join(x.split()) for x in D.text_of(p).splitlines() if x.strip()]
+
+    def test_small_print_along_the_edge_does_not_turn_the_page(self):
+        edge = b"BT /F1 7 Tf 0 1 -1 0 30 60 Tm (" + b"Beispiel GmbH, Musterstrasse 1, 12345 Musterstadt - Telefon 0000 000000 - " * 2 + b") Tj ET"
+        self.assertEqual(self.rows(papers.pages(["Gesamt 1.059,10", "Lohnkosten 480,00"], also=edge))[-2:], ["Gesamt 1.059,10", "Lohnkosten 480,00"])
+
+    def test_letters_with_a_negative_size_stand_upright(self):
+        self.assertEqual(self.rows(papers.pages([], also=b"BT /F1 -11 Tf -1 0 0 -1 40 700 Tm (Fachbuch 49,90 EUR) Tj ET")), ["Fachbuch 49,90 EUR"])
+
+    def test_a_scan_that_lies_a_little_askew(self):
+        rows = [[f"{n}.", "Zeile", "des", "Formulars", "fuer", f"{n}.234,5{n}"] for n in range(1, 9)]
+        for slope in (-.02, 0, .02):                                                     # a little more than one degree. The scanner program puts every word where it stands
+            words = b"".join(b"BT /F1 11 Tf 1 0 0 1 %d %g Tm (%s) Tj ET " % (x, 700 - 18 * n + slope * x, w.encode()) for n, r in enumerate(rows) for x, w in zip((60, 80, 120, 150, 215, 460), r))
+            self.assertEqual(self.rows(papers.pages(None, also=words)), [" ".join(r) for r in rows], slope)
 
     def test_what_was_typed_into_a_form_is_read(self):
         with tempfile.TemporaryDirectory() as t:
@@ -121,6 +144,12 @@ class Reading(unittest.TestCase):
             forward.add_attachment(m)
             self.assertEqual(read(forward), (True, False))
             self.assertIn("03 Nov 2025", D.text_of(p))
+            packed = Parts("mixed", None, [Text("Siehe unten")])                          # a program that packs the attached mail like a file
+            packed.attach(File(m.as_bytes(), "octet-stream"))
+            packed.get_payload()[1].replace_header("Content-Type", "message/rfc822")
+            self.assertEqual(read(packed), (True, False))
+            p.write_bytes(Parts("alternative", None, [full, Text("BEGIN:VCALENDAR", "calendar")]).as_bytes())
+            self.assertEqual(D.read(p, t)["note"], "")                                    # nothing to save there
 
     def test_pictures_with_more_shades_or_without_a_background(self):
         from PIL import Image

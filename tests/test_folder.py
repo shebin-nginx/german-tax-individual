@@ -25,7 +25,8 @@ class YearAndKind(unittest.TestCase):
         self.assertEqual(seen("ticket.pdf", ticket), ([2024], "travel", True))
         self.assertEqual(seen("beleg.pdf", "Apotheke\nBeleg 03.11.25 14:32\nSumme 12,90")[0], [2025])
         self.assertEqual(seen("lohn.pdf", "Abrechnung 01.01.25 - 31.12.25 Entgeltabrechnung")[::2], ([2025], True))
-        for no in ("XY 123 15AUG 25K baggage", "15 AUG 25 KG", "15 Aug 22:30", "15 Aug 24 hours before", "Version 1.12.10.22", "Tel. 030.12.11.22", "07/09/20y21o,u18r:45"):
+        for no in ("XY 123 15AUG 25K baggage", "15 AUG 25 KG", "15 Aug 22:30", "15 Aug 24 hours before", "Version 1.12.10.22", "Tel. 030.12.11.22", "07/09/20y21o,u18r:45",
+                   "03 Jan 12,50 EUR", "15 Aug 10 am", "15 Aug 12.30 Uhr", "03 Jan 25 EUR", "03 Jan 25 €", "5 May 20 pieces"):
             self.assertEqual(seen("x.pdf", "Flight " + no)[0], [], no)
 
     def test_a_birthday_is_not_a_tax_year(self):
@@ -586,6 +587,64 @@ class ManyYears(Base):
             for c in store.cases(str(self.dir)):
                 store.forget("cases", c["id"])
             store.forget("folders", v["id"])
+
+    def test_a_paper_saved_again_and_put_into_another_year(self):
+        self.lines("a.txt", ("work_equipment", 40, "2025-01-03"))
+        with self.by_lines():
+            v = self.again(self.to(self.wait(server.a_open({"folder": str(self.dir)})), "a.txt", 2024), 2024)
+            self.decide(v, 2024, status="no")
+            self.lines("a.txt", ("work_equipment", 40, "2025-01-03"), note="signed")
+            self.wait(server.a_open({"folder": str(self.dir)}))
+            self.again(self.to(v, "a.txt", 2025), 2024, 2025)                                                                 # before it was read again
+            self.assertEqual(self.rows(v, 2025), [("40.00", "2025-01-03", "new", "changed")])
+
+    def test_another_ai_names_a_day_in_the_next_year(self):
+        """The day it was booked, or the day it counts from. What was decided is asked in the other year."""
+        for k, first in (({"status": "ok"}, ("40.00", "2024-12-30", "ok")), ({"status": "no"}, ("40.00", "2024-12-30", "no"))):
+            self.lines("bank.txt", ("donation", 40, "2024-12-30", "bank_statement"), ("donation", 7, "2025-06-03", "bank_statement"), note=str(k))
+            with self.by_lines(later=5):
+                v = self.again(self.wait(server.a_open({"folder": str(self.dir)})), 2024, 2025)
+                self.decide(v, 2024, **k)
+                self.again(v, 2024, 2025, model="opus")
+            self.assertEqual(self.rows(v, 2024), [first])
+            self.assertEqual([(r[0], r[2], "changed" in r[3:]) for r in self.rows(v, 2025)], [("40.00", "new", True), ("7.00", "new", False)])
+            for c in store.cases(str(self.dir)):
+                store.forget("cases", c["id"])
+            store.forget("folders", v["id"])
+
+    def test_one_paper_of_two_years_has_one_reader(self):
+        self.lines("bank.txt", ("donation", 40, "2024-12-30", "bank_statement"), ("donation", 7, "2025-06-03", "bank_statement"))
+        with self.by_lines(later=5):
+            v = self.again(self.wait(server.a_open({"folder": str(self.dir)})), 2024)
+            self.again(v, 2025, model="opus")
+        self.assertEqual([[r[0] for r in self.rows(v, y)] for y in (2024, 2025)], [[], ["40.00", "7.00"]])
+
+    def test_the_ai_and_the_look_disagree_about_the_year(self):
+        self.put("a.txt", "Rechnung vom 03.11.2024")
+        with mock.patch.object(extract, "document", side_effect=lambda *a: {**answer(*a), "facts": [], "years": [2025]}):
+            v = self.open_and_read(2024)
+            for _ in range(2):
+                self.assertEqual((v["files"][0]["sure"], "Please check" in v["files"][0]["why"]), (False, True))
+                v = self.wait(server.a_open({"folder": str(self.dir)}))
+
+    def test_papers_are_read_again_when_the_reader_got_better(self):
+        self.book("a.txt", 10)
+        with mock.patch.object(extract, "document", side_effect=lambda *a: {**answer(*a), "facts": []}), mock.patch.object(extract, "VERSION", "0"):
+            v = self.open_and_read(2025)
+            self.assertEqual(self.of(v, 2025), [])
+        with self.by_text():
+            v = self.open_and_read(2025)
+        self.assertEqual(self.short(v, 2025), [("a.txt", "10.00", "new", False)])
+
+    def test_an_answer_that_cannot_be_calculated_is_not_kept(self):
+        self.book("a.txt", 10)
+        with self.by_text():
+            v = self.open_and_read(2025)
+        c = server.a_case({"id": v["id"], "year": 2025})["case"]
+        with mock.patch.object(server.engine, "assess", side_effect=ArithmeticError):
+            with self.assertRaises(ArithmeticError):
+                server.a_profile({"id": c["id"], "rev": c.get("rev"), "profile": {**c["profile"], "status": "single"}})
+        self.assertNotEqual(store.load(c["id"])["profile"].get("status"), "single")
 
     def test_the_folder_page_and_the_page_of_a_year_agree(self):
         for y in (2024, 2025):

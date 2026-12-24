@@ -1,5 +1,5 @@
 """Turn files in the chosen folder into text and page images, locally."""
-import datetime as dt, email, email.policy, hashlib, html, html.parser, math, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
+import base64, datetime as dt, email, email.policy, hashlib, html, html.parser, math, os, re, shutil, subprocess, sys, threading, xml.etree.ElementTree as ET, zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -114,24 +114,37 @@ def layout(page):
     """Text of a PDF page with its columns kept, like on paper: forms are unreadable without them."""
     import pypdfium2.raw as c
     tp = page.get_textpage()
-    rows, n = [], tp.count_chars()
+    n = tp.count_chars()
     text = tp.get_text_range() if n else ""
     if len(text) != n:                       # characters and positions do not match one to one
         return text
-    # the way most of its letters stand: a sheet can lie on its side, and some are turned back for the reader and some are not
-    way = Counter(round(c.FPDFText_GetCharAngle(tp, i) / (math.pi / 2)) % 4 for i, ch in enumerate(text) if not ch.isspace()).most_common(1)
-    turn = {1: lambda a, b, c, d: (-d, a, -b, c), 2: lambda a, b, c, d: (-c, -d, -a, -b), 3: lambda a, b, c, d: (b, -c, d, -a)}.get(way[0][0] if way else 0, lambda *b: b)
-    boxes = []
+    # a sheet can lie on its side, and along its edge something can be printed the other way: letters that stand the same way are read together
+    ways = {}
     for i, ch in enumerate(text):
-        if ch.isspace() or ch == "\ufffe":
-            continue
+        if not ch.isspace() and ch != "\ufffe":
+            ways.setdefault((round(c.FPDFText_GetCharAngle(tp, i) / (math.pi / 2)) + 2 * (c.FPDFText_GetFontSize(tp, i) < 0)) % 4, []).append(i)
+    return "\n".join(lines(page, tp, text, *w) for w in sorted(ways.items(), key=lambda w: -len(w[1]))) or text
+
+
+def lines(page, tp, text, way, letters):
+    import pypdfium2.raw as c
+    turn = {1: lambda a, b, c, d: (-d, a, -b, c), 2: lambda a, b, c, d: (-c, -d, -a, -b), 3: lambda a, b, c, d: (b, -c, d, -a)}.get(way, lambda *b: b)
+    boxes, rows = [], []
+    for i in letters:
+        ch = text[i]
         # loose boxes: the full height of the font and the full step to the next character, so that
         # commas sit on the same line as digits and a narrow "1" leaves no gap
         x0, y0, x1, y1 = turn(*tp.get_charbox(i, loose=True))
         if x1 > x0 and y1 > y0:
             boxes.append((x0, (y0 + y1) / 2, x1, y1 - y0, ch, i))
     if not boxes:
-        return text
+        return "".join(text[i] for i in letters)
+    if any(o.type == c.FPDF_PAGEOBJ_IMAGE for o in page.get_objects(max_depth=2)):        # a scan can lie a little askew: take the slope at which its letters fall into the fewest rows
+        high = sorted(b[3] for b in boxes)[len(boxes) // 2] or 1
+        neat = {t: sum(v * v for v in Counter(round((b[1] - t / 400 * b[0]) / high * 2) for b in boxes).values()) for t in range(-24, 25)}
+        best = max(neat, key=lambda t: (neat[t], -abs(t)))
+        if neat[best] > neat[0] * 1.2:
+            boxes = [(x0, y - best / 400 * x0, *b) for x0, y, *b in boxes]
     size = sorted(b[3] for b in boxes)[len(boxes) // 2]
     for b in sorted(boxes, key=lambda b: (-b[1], b[0])):
         row = min(rows[-6:], key=lambda r: abs(r[0] - b[1]), default=None)
@@ -299,7 +312,10 @@ def mail(path):
     raw = Path(path).read_bytes()
     try:
         m = email.message_from_bytes(raw, policy=email.policy.default)
-        names, out = [a.get_filename() or a.get_content_type() for a in m.walk() if not a.is_multipart() and not shown(a)], said(m)
+        for a in m.walk():                       # an attached mail that was packed like a file: the parser leaves it packed
+            if a.get_content_type() == "message/rfc822" and str(a["Content-Transfer-Encoding"] or "").strip().lower() == "base64":
+                a.set_payload([email.message_from_bytes(base64.b64decode(a.get_payload(0).get_payload()), policy=email.policy.default)])
+        names, out = [a.get_filename() or a.get_content_type() for a in m.walk() if not a.is_multipart() and not shown(a) and (a.get_filename() or a.get_content_maintype() != "text")], said(m)
         return (out if out.strip() or names else plain(raw)), names
     except Exception:                            # not a proper mail: show it as it is
         return plain(raw), []
@@ -379,6 +395,6 @@ def amounts(text):
     # wage statements print euros and cents in separate columns
     for a, b in re.findall(r"(\d{1,3}(?:\.?\d{3})*)\s+(\d{2})(?!\d)", text):
         found.add(int(a.replace(".", "")) * 100 + int(b))
-    if re.search(r"(?<![\d.,])\d{1,3}\.\d{5}(?![\d.,])", text):          # no gap between them on this paper: 12300 is 123.00
+    if re.search("lohnsteuer|bruttoarbeitslohn", text, re.I) and re.search(r"(?<![\d.,])\d{1,3}\.\d{5}(?![\d.,])", text):          # no gap between them on this paper: 12300 is 123.00
         found |= {int(n) for n in re.findall(r"(?<![\d.,])\d{3,5}(?![\d.,])", text)}
     return found

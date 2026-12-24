@@ -74,7 +74,8 @@ def rows(year, pr, facts, res):
     capital(R, pn, facts)
     for f in facts:
         if f["cat"] not in NO_EFFECT and f["cat"] not in KAP:
-            group[(C[f["cat"]][2], f.get("person", "joint"), f["cat"], f.get("ref") or "")].append(f)
+            linked = f["cat"] == "support" or f["cat"].startswith("rent_")            # on other kinds the link is left over from before the kind was changed
+            group[(C[f["cat"]][2], f.get("person", "joint"), f["cat"], linked and f.get("ref") or "")].append(f)
     refs = {str(h.get("id") or n): h.get("label") or f"Property {n + 1}" for n, h in enumerate(pr.get("homes") or [])}
     refs |= {str(r.get("id") or n): r.get("name") or f"Relative {n + 1}" for n, r in enumerate(pr.get("support") or [])}
     for (form, person, cat, ref), fs in sorted(group.items(), key=lambda x: (x[0][0], str(x[0][1]), x[0][2])):
@@ -94,7 +95,7 @@ def rows(year, pr, facts, res):
         R("Anlage Kind", pn(E.child_key(c, n)), "Born / months entitled to child benefit", f"{c.get('birth', '')} / {E.child_months(c, year)}")
         if E.studying(c):
             R("Anlage Kind", pn(E.child_key(c, n)), "In education at", c.get("study_place") or "?", "", "lives away from home" if c.get("away") else "lives at home")
-        if E.i(c.get("gdb")) or E.mark(c):
+        if (E.i(c.get("gdb")) or E.mark(c)) and E.child_months(c, year):
             R("Anlage Kind", pn(E.child_key(c, n)), "Degree of disability / mark, transferred to you", f"{E.i(c.get('gdb')) or '?'} / {E.mark(c) or 'none'}", "disability card or notice")
     for x in res["lines"]:
         if x["key"] == "single_parent":

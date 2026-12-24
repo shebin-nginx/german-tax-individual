@@ -120,6 +120,26 @@ class Gaps(unittest.TestCase):
         self.assertEqual({k: v for k, (v, _) in rows.items() if k.startswith(("Childcare", "Support"))}, {"Childcare": "400.00", "Support sent to relatives (Mum)": "5000", "Support sent to relatives (Ben)": "5000"})
         self.assertIn("until the 14th birthday", rows["Childcare"][1])
 
+    def test_what_is_not_counted_is_said_and_not_on_the_sheet(self):
+        let = lambda **k: {"use": "let", "label": "Flat", "country": "DE", **k}
+        for pr, facts, why in (({}, [fx("double_rent", amount="7200"), fx("double_travel", amount="900")], "no second home is ticked"),
+                               ({"children": [{"id": k, "birth": "2020-05-01", "share": "1"} for k in "ab"]}, [fx("childcare", amount="1800", person="joint")], "not linked to a child"),
+                               ({"support": [{"id": k, "relation": "parent"} for k in "ab"]}, [fx("support", amount="3000", date="2025-01-05")], "not linked to a supported relative"),
+                               ({"homes": [let(id="a"), let(id="b")]}, [fx("rent_repair", amount="4000")], "not linked to a let property"),
+                               ({"homes": [let(id="p", country="PT")]}, [fx("rent_income", amount="9000", ref="p")], "tax treaty"),
+                               ({"support": [{"id": "m", "name": "Mum", "relation": "parent", "own_income": "15000"}]}, [fx("support", amount="6000", ref="m", date="2025-01-05")], "own income uses up")):
+            pr = {"status": "single", **pr}
+            rows, _ = self.sheet(2025, pr, [fx("wage_gross", amount="60000"), *facts])
+            self.assertFalse({f["amount"] for f in facts} & {v for v, _ in rows.values()}, why)
+            self.assertTrue(any(why in w for w in E.assess(2025, pr, facts)["warnings"]), why)
+        self.assertIn("dhq_A", ids({"status": "single", "A": {"work": "employed"}}, [fx("double_rent")]))
+        self.assertNotIn("dhq_A", ids({"status": "single", "A": {"work": "employed"}}, [fx("work_travel")]))
+
+    def test_the_sheet_after_a_transfer_became_childcare(self):
+        pr = {"status": "single", "children": [{"id": "k", "name": "Kim", "birth": "2011-05-01", "share": "1"}], "support": [{"id": "e", "name": "Erika", "relation": "parent"}]}
+        rows, _ = self.sheet(2025, pr, [fx("childcare", person="child:k", ref="e", amount=a, date=d) for a, d in (("300", "2025-02-03"), ("900", "2025-09-03"))])
+        self.assertEqual([(k, v) for k, (v, _) in rows.items() if k.startswith("Childcare")], [("Childcare", "300.00")])
+
     def test_sheet_names_the_result_of_two_separate_returns(self):
         facts = [fx("wage_gross", amount="50000"), fx("wage_tax", amount="7700"), fx("severance_in", person="B", amount="70000"), fx("wage_gross", person="B", amount="70000"), fx("wage_tax", person="B", amount="9000")]
         pr = {"status": "married", "A": {}, "B": {}}

@@ -102,6 +102,8 @@ def missing(year, pr, facts, scanned, spread=()):
                 A("must", f"dh_{w}", "Rent of the second home is missing", f"Contract and payments; up to {p['second_home_cap']} EUR a month.", "docs")
             if not dh.get("trips"):
                 A("should", f"dht_{w}", "How many trips home from the second home?", "One a week counts.", "jobs")
+        elif any(f["cat"] in ("double_rent", "double_travel") and f["person"] in (w, "joint") for f in facts):
+            A("must", f"dhq_{w}", f"Did {nm} have a second home near the workplace?", "There is rent or a trip home for it. It counts only after you tick the second home and enter its months.", "jobs")
     if pr.get("has_children") is None and not pr.get("children"):
         A("must", "kids", "Do you have children?", "Say yes or no.", "children")
     if pr.get("has_children") == "yes" and not pr.get("children"):

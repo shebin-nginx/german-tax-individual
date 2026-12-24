@@ -32,7 +32,7 @@ PERIOD = [re.compile(p, re.I) for p in (
     r"(?:tag|datum) der (?:geld)?(?:zuwendung|spende)\b[\s\S]{0,120}?\d{1,2}\.\s?\d{1,2}\.\s?" + YEAR)]
 MONTHS = "jan feb mar mär mrz apr may mai jun jul aug sep oct okt nov dec dez".split()
 DATE = re.compile(r"(?<!\d)(?:\d{1,2}[./]\s?\d{1,2}[./]\s?" + YEAR + r"|" + YEAR + r"-\d\d-\d\d|(?:\d{1,2}\.?\s+)?(?:" + "|".join(MONTHS) + r")[a-zä]{0,7}\.?,?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?" + YEAR + r")(?!\d)", re.I)
-SHORT = [(re.compile(r"(?<!\d)(\d{1,2})([ /-]?)(" + "|".join(MONTHS) + r")\2'?(?:20)?(\d\d)(?![\w:])(?! ?(?:kg|h\b|hours|min|std|stunden|uhr))", re.I), r"\1 \3 20\4"),      # 15AUG24 on a ticket
+SHORT = [(re.compile(r"(?<!\d)(\d{1,2})([ /-]?)(" + "|".join(MONTHS) + r")\2'?(?:20)?(\d\d)(?![\w:]|[.,]\d)(?! ?(?:€|%|(?:kg|h|am|pm|eur|euro|hours|min|std|stunden|uhr|x|pieces|stück|nights)\b))", re.I), r"\1 \3 20\4"),      # 15AUG24 on a ticket
          (re.compile(r"(?<![\d./])(0?[1-9]|[12]\d|3[01])([./])(0?[1-9]|1[0-2])\2(\d\d)(?![\w./])"), r"\1.\3.20\4")]                                                      # 03.11.25 on a receipt
 PRINTED = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{2,4},\s+\d{1,2}:\d\d")          # header a browser prints: the day it was printed
 BORN = re.compile(r"(?:geb(?:oren|urtsdatum|\.)?|date of birth|born|dob)\W{0,12}(?:am\s+)?[\d./ -]{6,12}", re.I)

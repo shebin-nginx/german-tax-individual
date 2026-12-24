@@ -297,6 +297,13 @@ class Rules(unittest.TestCase):
         self.assertEqual((care(), care(date="2025-12-31", kind="annual_certificate")), (-320, -320))          # 4 of 12 months
         r = E.assess(2025, q, [f("wage_gross", 50000), f("childcare", 1200, "child:k", date="2025-09-01")])
         self.assertTrue(any("14th birthday" in w for w in r["warnings"]))
+        part = lambda n, a, b: care_of(E.assess(2025, q, [f("wage_gross", 50000), f("childcare", n, "child:k", date=b, kind="annual_certificate", **{"from": a, "to": b})]))
+        care_of = lambda r: rec(r, "care")
+        self.assertEqual((part(1200, "2025-01-01", "2025-04-30"), part(2100, "2025-01-01", "2025-07-31"), part(900, "2025-06-01", "2025-12-31")), (-960, -960, None))       # the months the paper is for
+
+    def test_two_thirds_of_childcare(self):
+        q = {"children": [{"id": "k", "birth": "2019-05-01", "share": "1"}]}
+        self.assertEqual([rec(E.assess(2024, q, [f("wage_gross", 50000), f("childcare", n, "child:k", date="2024-05-02")]), "care") for n in (1200, 4500, 100, 9000)], [-800, -3000, D("-66.67"), -4000])
 
     def test_single_parent_from_the_month_the_spouse_died(self):
         """§ 24b(3) and (4)"""
@@ -306,6 +313,15 @@ class Rules(unittest.TestCase):
         self.assertIsNone(rec(E.assess(2025, q | {"died_month": ""}, fx), "single_parent"))
         both = lambda born, died: rec(E.assess(2025, q | {"died_month": died, "children": [{"birth": born, "share": "1"}]}, fx), "single_parent")
         self.assertEqual((both("2007-03-10", "9"), both("2007-03-10", "2"), both("2025-10-05", "5"), both("2025-03-05", "11")), (None, -710, -1065, -710))      # months in which both are true
+
+    def test_single_parent_with_a_child_that_leaves_and_one_that_comes(self):
+        """§ 24b(4): a twelfth less only for a month without any child"""
+        def got(*kids):
+            r = E.assess(2025, {"status": "single", "single_parent": True, "children": [{"share": "1", **k} for k in kids]}, [f("wage_gross", 50000)])
+            return next(x["note"] for x in r["lines"] if x["key"] == "single_parent"), any("first ones" in w for w in r["warnings"])
+        self.assertEqual(got({"birth": "2007-08-10"}, {"birth": "2025-09-05"}), ("", False))
+        self.assertEqual(got({"birth": "2007-07-12"}, {"birth": "2025-11-05"}), ("for 9 of 12 months", False))
+        self.assertEqual(got({"birth": "2004-03-10", "education": True, "months": "5"}, {"birth": "2025-09-05"}), ("for 5 of 12 months", True))           # nobody knows which five
 
     def test_benefits_count_less_the_unused_lump_sum(self):
         """§ 32b(2) no. 1"""

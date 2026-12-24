@@ -106,7 +106,12 @@ _parts = functools.lru_cache(4)(lambda t: re.split(r"\n(?=\(\d+[a-z]?\))", t))
 
 def applies(book, par):
     """The sentences of § 52 (when changes apply) that speak about a paragraph."""
-    return "\n".join(x for x in _parts(book["laws"]["EStG"]["pars"].get("52", "")) if re.search(rf"§ {par}\b", x[:600]))[:12000]
+    return "\n".join(x for x in _parts(book["laws"]["EStG"]["pars"].get("52", "")) if re.search(rf"§ {par}\b|§§ (?:\d+\w*(?:, | und | bis ))+{par}\b", x[:600]))[:12000]
+
+
+def general(book):
+    """§ 52(1): from which year on a change counts that has no sentence of its own."""
+    return book["laws"]["EStG"]["pars"].get("52", "").split(". ")[0]
 
 
 def wording(books, law, par):
@@ -140,7 +145,7 @@ def read_provision(rt, model, prov, year, keys, before, books, say, y0=None, las
     texts = wording(books, law, par)
     text, url = "\n".join(x for _, x in texts), L.url(law, par)
     done, bad, ask = {}, {}, []
-    rules, here = applies(books[-1][1], par) if law == "EStG" else "", cut(par, texts[-1][1])
+    rules, here, gen = applies(books[-1][1], par) if law == "EStG" else "", cut(par, texts[-1][1]), general(books[-1][1]) if law == "EStG" else ""
     # nothing can have changed: the wording is the one the amounts were read from, and it names no year since
     still = bool(before and last) and len(texts) == 1 and L.squash(here) == L.squash(cut(par, last["laws"].get(law, {}).get("pars", {}).get(par, ""))) \
         and (law != "EStG" or rules == applies(last, par)) and (y0 == year or not re.search("|".join(map(str, range(y0, year + 1))), here + rules))
@@ -160,7 +165,7 @@ def read_provision(rt, model, prov, year, keys, before, books, say, y0=None, las
             ask.append(k)
     if ask:
         with cf.ThreadPoolExecutor(1 if rt == "ollama" else 2) as ex:
-            a, b = ex.map(lambda second: ask_read(rt, model, prov, year, ask, texts, rules, second), (False, True))
+            a, b = ex.map(lambda second: ask_read(rt, model, prov, year, ask, texts, f"{gen}\n{rules}".strip(), second), (False, True))
         for k in ask:
             if k not in a or k not in b:
                 bad[k] = "not found in the law text"
@@ -200,14 +205,14 @@ def new_law(rt, model, year, old, new, say, listed=()):
         return changes, extra, open_
     batches, batch, size = [], [], 0
     for k, (name, u, x, y) in items.items():
-        t = f'<change id="{k}" paragraph="{name}">\n<old>{x[:14000]}</old>\n<new>{y[:60000]}</new>\n<application_rules>{applies(new, k[1:])[:4000]}</application_rules>\n</change>'
+        t = f'<change id="{k}" paragraph="{name}">\n<old>{x[:14000]}</old>\n<new>{y[:60000]}</new>\n<application_rules>{applies(new, k[1:])}</application_rules>\n</change>'
         if batch and size + len(t) > 45000:
             batches.append(batch)
             batch, size = [], 0
         batch.append(t)
         size += len(t)
     batches.append(batch)
-    head = f"Tax year: {year}\nKnown amounts: {'; '.join(S[k][4] for k in S)}\n" + (f"Listed already, leave out unless an amount is different now: {'; '.join(listed)}\n" if listed else "") + "\n"
+    head = f"Tax year: {year}\nApplication rule for every change without one of its own: {general(new)}\nKnown amounts: {'; '.join(S[k][4] for k in S)}\n" + (f"Listed already, leave out unless an amount is different now: {'; '.join(listed)}\n" if listed else "") + "\n"
     failed = []
 
     def ask(t, m=model):
@@ -227,7 +232,7 @@ def new_law(rt, model, year, old, new, say, listed=()):
         why = "" if r else "it is not a simple share-and-maximum rule"
         if r:
             one, n = [t for b_ in batches for t in b_ if f'<change id="{x["id"]}"' in t], len(failed)
-            again = next((y["rule"] for y in ask(one, runtimes.other(rt, model)) if y.get("rule") and y["rule"]["kind"] == r["kind"]), None)
+            again = [y["rule"] for y in ask(one, runtimes.other(rt, model)) if y.get("rule") and y["rule"]["kind"] == r["kind"]]
             if len(failed) > n:                   # no second reading: not listed at all, so that it is asked about again
                 continue
         changes.append(e | {"effect": x["effect"]})
@@ -235,7 +240,7 @@ def new_law(rt, model, year, old, new, say, listed=()):
             continue
         if r:
             nums = [z for z in (r["cap"], r["pct"]) if z not in (None, 1, 1.0)]
-            if not again or any(again[k] != r[k] for k in ("pct", "cap", "per")):
+            if not any(all(a_[k] == r[k] for k in ("pct", "cap", "per")) for a_ in again):
                 why = "two readings of it disagree"
             elif not e["q"] or not all(L.has_number(z, it[3]) for z in nums):
                 why = "its amounts were not found in the law text"
@@ -288,10 +293,16 @@ def joined(old, new):
     return old + [x for x in new if (x.get("law"), x.get("title")) not in seen]
 
 
+def other(z, x):
+    """Two numbers of one paragraph are two reliefs, even with the same sentence, like § 34g no. 1 and no. 2."""
+    a, b = place(z.get("law"))[2], place(x.get("law"))[2]
+    return bool(a and b and a != b)
+
+
 def alike(z, x):
     """The same relief, perhaps in other words: the same page, one sentence in the other, the same numbers."""
     o, q = L.squash(z.get("q") or ""), L.squash(x.get("q") or "")
-    return z["u"] == x["u"] and bool(o) and (o in q or q in o) and all(z.get(k) == x.get(k) for k in ("kind", "pct", "cap", "per"))
+    return z["u"] == x["u"] and not other(z, x) and bool(o) and (o in q or q in o) and all(z.get(k) == x.get(k) for k in ("kind", "pct", "cap", "per"))
 
 
 def reliefs(new, old, alive, others=()):
@@ -306,7 +317,7 @@ def reliefs(new, old, alive, others=()):
             return bool(o) and (o in q or q in o), all(z.get(k) == x.get(k) for k in ("law", "kind", "pct", "cap", "per")), z["id"] == x["id"] and not alive(z)
         if any(alike(z, x) for z in out):      # reported twice in one answer
             continue
-        z = max((z for z in left if z["u"] == x["u"] and any(near(z))), key=near, default=None)
+        z = max((z for z in left if z["u"] == x["u"] and not other(z, x) and any(near(z))), key=near, default=None)
         if z:
             left.remove(z)
             x = {**x, "id": z["id"], "on": z.get("on", True)}
@@ -337,9 +348,13 @@ def place(law):
 def ended(z, book, year):
     """Is a relief no longer used in this year? Its own sentence can say so, or the one about it in § 52."""
     par, sub, no = place(z.get("law"))
-    said = [s for s in re.split(r"(?<=[^\W\d][.;])(?<!BGBl\.)\s+(?=[A-ZÄÖÜ§(])", applies(book, par)) if re.search("letztmal(s|ig)", s)
-            for p in [place(s)] if p[0] == par and p[1] in ("", sub) and p[2] in ("", no)] if par else []
-    return over(z.get("q") or "", year) or len(said) == 1 and over(said[0], year)
+    parts = lambda t: re.split(r"(?<=[^\W\d][.;])(?<!BGBl\.)\s+(?=[A-ZÄÖÜ§(])|\n", t)
+    said = [s for s in parts(applies(book, par)) if re.search(r"letztmal(s|ig)|\bbis zum\b|\bvor dem\b", s)
+            for t in [re.sub(r"^(?:\(\w+\) )?D(?:er|ie|as) [^§]{0,80}?nach (?=§)", "", s)]           # "Der Abzug nach § 10 ... kann letztmalig"
+            for p in [place(t)] if p[0] == par and p[1] in ("", sub) and (p[2] in ("", no) or re.match(rf"[^§]*§[^§]*?\bNummer (?:\w+(?:, | und ))+{no}\b", t))] if par else []
+    q = L.squash(z.get("q") or "")             # the last day can stand in the same sentence, but outside of the quoted words
+    whole = next((s for s in parts(book["laws"]["EStG"]["pars"].get(par, "")) if q and q in L.squash(s)), z.get("q") or "")
+    return over(whole, year) or len(said) == 1 and over(said[0], year)
 
 
 def news(rt, model, year, listed=()):
@@ -415,18 +430,21 @@ def find(year, rt, model, say=lambda t: None, stop=lambda: False, scratch=False,
         raise ValueError(f"The rules for {year} could not be proven. Nothing was changed. " + "; ".join(f"{NAME[k]}: {v}" for k, v in list(bad.items())[:4]))
     # the text that this year was compared with the first time: what the AI overlooked, or left out because it starts later, is shown again
     since = start.get("since") or start.get("law") or ""
-    base = old or L.text(since) or last or (mine if past else L.before(year)[1])
+    first = start.get("first") if y0 == year and start.get("first") else since
+    base = old or L.text(first) or last or (mine if past else L.before(year)[1])
     now_, was = L.squash(L.everything(now)), L.squash(L.everything(last)) if last else ""
     there = lambda x, t: not x.get("q") or L.squash(x["q"]) in t
     # what was listed before stays, unless its sentence has left the law since; one from a gazette may be in neither text
     kept = lambda key: [x for x in start.get(key) or [] if x.get("title") != FAILED and (past or there(x, now_) or not there(x, was))]
     changes, open_, new = kept("changes") if known else [], kept("not_covered"), ([], [], [])
-    if base:
-        say("Looking for new rules")
-        new = new_law(rt, model, year, base, now, say, [f"{x['title']} ({x.get('law', '')}): {x.get('what', '')}" for x in joined(kept("changes"), open_)])
     # it counted in y0. So a sentence by which it ended before that is about something else, if it is not a new one
     alive = lambda z: past or there(z, now_) and (ended(z, last or now, y0) or ended(z, now, y0 - 1) or not ended(z, now, year))
-    extra, gone_ = reliefs(new[1], start.get("extra") or [], alive, [z for y in rulebook.years() if y != year for z in rulebook.raw(y).get("extra") or []] + rulebook.undone(year))
+    stays = {z.get("q") for z in start.get("extra") or [] if alive(z)}          # a relief that seems to have ended is asked about once more: it can go on in a newer version
+    told = [x for x in joined(kept("changes"), open_) if x.get("effect") != "new_relief" or x.get("q") in stays]
+    if base:
+        say("Looking for new rules")
+        new = new_law(rt, model, year, base, now, say, [f"{x['title']} ({x.get('law', '')}): {x.get('what', '')}" for x in told])
+    extra, gone_ = reliefs(new[1], start.get("extra") or [], alive, rulebook.undone(year) + [z for y in rulebook.years() if y != year for z in rulebook.raw(y).get("extra") or []])
     changes = joined(changes, new[0])
     open_ = joined(open_, new[2] + [{"title": f"{z['label']}: ended or reworded", "what": "The sentence it came from is no longer in the law, or no longer names this year.", "law": z.get("law", ""), "q": "", "u": z["u"],
                                     "why": "The app does not count it any more"} for z in gone_ if z.get("on", True)])
@@ -445,7 +463,7 @@ def find(year, rt, model, say=lambda t: None, stop=lambda: False, scratch=False,
     # an amount whose sentence has left today's text was last seen in the kept one: a later change of that year could be missing
     gone = lambda k, e: e["s"] in ("read", "unchanged") and e.get("q") and not L.has_quote(e["q"], now["laws"][PROVISIONS[S[k][0]][0]]["pars"].get(PROVISIONS[S[k][0]][1], ""))
     seen = mine["read"] if mine and any(gone(k, e) for k, e in values.items()) else now["read"]
-    r = {"year": year, "checked": today.isoformat(), "by": f"{rt} {model}", "text": now["laws"]["EStG"]["state"], "law": start.get("law") or "", "since": since if y0 == year else start.get("law") or "", "text_read": seen, "values": {k: values[k] for k in S},
+    r = {"year": year, "checked": today.isoformat(), "by": f"{rt} {model}", "text": now["laws"]["EStG"]["state"], "law": start.get("law") or "", "since": since if y0 == year else start.get("law") or "", "first": first, "text_read": seen, "values": {k: values[k] for k in S},
          "dates": known.get("dates") or rulebook.normal_dates(year), "extra": extra, "changes": changes, "not_covered": open_, "pending": pending}
     rulebook.check(r)
     return r, bad, None if past else now

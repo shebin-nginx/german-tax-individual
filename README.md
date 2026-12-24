@@ -29,6 +29,8 @@ password (save a copy without it), files attached to a mail (save them in the fo
 Your decisions stay with a paper when it is renamed, moved, saved again, put into another year or read by another AI. If its
 amounts changed, or it is now in another year, the app asks you again.
 
+What you paid counts in the year you paid it. A bill of December counts in December until a paper shows that it was paid in January.
+
 ## Tax rules of a year
 Rules are data, one file per year (2018 to 2027). Every amount carries its sentence of the law and a link to the official text
 ([sources](docs/SOURCES.md)). The page **Tax rules** shows them and what changed from the year before.

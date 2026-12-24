@@ -8,13 +8,14 @@ def pdf(*lines):
     return pages(lines)
 
 
-def pages(*sheets, turn=0, extra=b"", form=b"", more=()):
-    """A PDF with one page for each list of lines. None is a scanned page: a picture without any text. turn: the sheet lies on its side and is turned for the reader."""
+def pages(*sheets, turn=0, extra=b"", form=b"", more=(), also=b""):
+    """A PDF with one page for each list of lines. None is a scanned page: a picture without any text. turn: the sheet lies on its side and is turned for the reader. also: more drawing on every page."""
     objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count %d>>" % (b" ".join(b"%d 0 R" % (5 + 2 * n) for n in range(len(sheets))), len(sheets)),
             b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>", b"<</Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8/Length 1>>stream\n\x80\nendstream"]
     at = {0: b"1 0 0 1 60 760", 90: b"0 1 -1 0 60 60", 180: b"-1 0 0 -1 535 60", 270: b"0 -1 1 0 535 760"}[turn]
     for n, lines in enumerate(sheets):
         body = b"q 500 0 0 700 40 70 cm /P Do Q" if lines is None else b"BT /F1 12 Tf " + at + b" Tm 16 TL " + b" ".join(b"(" + x.encode("latin1").replace(b"(", b"\\(").replace(b")", b"\\)") + b") Tj T*" for x in lines) + b" ET"
+        body += b" " + also
         objs += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]" + (b"/Rotate %d" % turn if turn else b"") + extra + b"/Contents %d 0 R/Resources<</Font<</F1 3 0 R>>/XObject<</P 4 0 R>>>>>>" % (6 + 2 * n), b"<</Length %d>>stream\n%s\nendstream" % (len(body), body)]
     objs[0] = b"<</Type/Catalog/Pages 2 0 R" + form + b">>"
     objs += more

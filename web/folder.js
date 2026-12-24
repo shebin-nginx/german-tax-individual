@@ -73,7 +73,7 @@ function fileList() {
     h("div", { class: "scroll mt" }, h("table", { class: "files" }, h("tr", {}, ["Paper", "Year", "Kind"].map(t => h("th", {}, t))), shown.map(f => h("tr", {}, h("td", {}, btn(f.file, () => api("show", { folder: F.id, file: f.file }), "mini wrap"), h("div", { class: "small " + (f.sure ? "mute" : "late") }, f.why, " ", !f.sure && f.years.length ? btn("Yes, this is right", () => put(f, { years: f.years }), "mini") : null)), h("td", {}, pickYear(f)), h("td", {}, pickGroup(f))))))),
     F.skipped.length ? card(`${F.skipped.length} files the app cannot read`, h("ul", { class: "list" }, F.skipped.map(s => h("li", {}, h("span", {}, s.file), h("span", { class: "small mute" }, s.why))))) : null];
 }
-async function openCase(y) { const v = await api("case", { id: F.id, year: y }), k = await api("catalog", { year: y }); do await flush(); while (dirty); S = v; cat = k; guideRows = byHand = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
+async function openCase(y) { const v = await api("case", { id: F.id, year: y }), k = await api("catalog", { year: y }); do await flush(); while (dirty); if (!F) return; S = v; cat = k; guideRows = byHand = null; page = S.case.profile.status ? "missing" : "family"; draw(); window.scrollTo(0, 0); }
 async function toFolder(fid) { setF(await api("folder", { id: fid || F.id })); page = "folder"; draw(); }
 
 /* ---- Tax rules ---- */

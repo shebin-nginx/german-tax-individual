@@ -61,6 +61,52 @@ class CountedOnce(unittest.TestCase):
         self.assertEqual([i["flags"] for i in x], [[], [], ["duplicate"], ["duplicate"]])
         self.assertEqual(sum(D(i["amount"]) for i in S.usable(x, False)), 1400)
 
+    def counted(self, x, status=False):
+        S.mark_duplicates(x)
+        return sum(D(i["amount"]) for i in S.usable(x, status))
+
+    def test_two_equal_bills_and_the_two_lines_that_paid_them(self):
+        x = [f("work_travel", 60, "t1.pdf", "2025-03-03"), f("work_travel", 60, "t2.pdf", "2025-03-10"), *(f("work_travel", 60, "bank.csv", d, "bank_statement") for d in ("2025-03-04", "2025-03-11"))]
+        self.assertEqual(self.counted(x), 120)
+        for i in x[:2]:
+            i["status"] = "ok"
+        S.mark_duplicates(x)
+        self.assertEqual([i["flags"] for i in x], [[], [], ["duplicate"], ["duplicate"]])
+
+    def test_the_confirmation_of_march_belongs_to_march(self):
+        x = [f("support", 250, "bank.csv", f"2025-{m:02}-01", "bank_statement") for m in range(1, 6)] + [f("support", 250, "sent.pdf", "2025-03-01", "other")]
+        S.mark_duplicates(x)
+        self.assertEqual([i["date"] for i in x if i["flags"]], ["2025-03-01"])
+
+    def test_the_same_amount_every_week(self):
+        days = [f"2025-{m:02}-{d:02}" for m in (3, 4) for d in (4, 11, 18, 25)]
+        for kind in ("bank_statement", "invoice_or_receipt"):
+            self.assertEqual(self.counted([f("childcare", 60, f"{d[:7] if kind == 'bank_statement' else d}.pdf", d, kind) for d in days]), 480, kind)
+
+    def test_what_belongs_to_two_people_is_not_a_copy(self):
+        both = [f("pension_ee", 8983.80, f"{p}.pdf", "2025-12-31", "annual_wage_statement", p) for p in "AB"]           # both earn more than the ceiling
+        two = [f("support", 200, f"{r}.pdf", "2025-03-01", "other", ref=r) for r in ("m", "o")]
+        self.assertEqual((self.counted(both), self.counted(two)), (D("17967.60"), 400))
+
+    def test_the_paper_for_the_whole_year_and_its_parts(self):
+        year = lambda c, n, k="annual_certificate", p="A": f(c, n, "year.pdf", "2025-12-31", k, p)
+        months = lambda c, n, k="bank_statement", p="joint", doc="bank.csv": [f(c, n, doc, f"2025-{m:02}-05", k, p) for m in range(1, 13)]
+        for c in ("health_ee", "pension_income", "donation", "rent_interest", "benefit"):
+            self.assertEqual(self.counted([year(c, 1200), *months(c, 100)]), 1200, c)
+        self.assertEqual(self.counted([year("cap_income", 1200, "german_bank_tax_certificate"), *months("cap_income", 100, p="A")]), 1200)
+        self.assertEqual(self.counted([year("severance", 9000, "annual_wage_statement"), f("severance", 9000, "slip.pdf", "2025-06-30", "payslip")]), 9000)
+        done = months("childcare", 100, "invoice_or_receipt", "child:a", "bills.pdf")                                     # accepted before the paper of the year came
+        for i in done:
+            i["status"] = "ok"
+        self.assertEqual((self.counted([*done, late := year("childcare", 1200, p="child:a")]), late["flags"]), (1200, ["in_total"]))
+        self.assertEqual(self.counted([year("childcare", 1200, p="child:a"), *months("childcare", 100, p="child:b")]), 2400)
+
+    def test_a_corrected_bill_is_still_the_bill_that_was_paid(self):
+        for k in ({"amount": "20"}, {"cat": "work_training"}):                                                            # only half of it is for work; another kind
+            bill, line = f("work_phone", 40, "bill.pdf", "2025-03-03"), f("work_phone", 40, "bank.csv", "2025-03-07", "bank_statement")
+            bill.update(status="ok", **k)
+            self.assertEqual((self.counted([bill, line]), line["flags"]), (D(bill["amount"]), ["duplicate"]))
+
     def test_a_bill_of_december_paid_in_january(self):
         bill, scan = (f("work_equipment", 60, d, "2024-12-18") for d in ("bill.pdf", "scan.pdf"))
         month, year = (f("work_equipment", 60, d, "2025-01-08", "bank_statement") for d in ("januar.pdf", "2025.csv"))
@@ -71,6 +117,10 @@ class CountedOnce(unittest.TestCase):
         order = [f("support", 30, f"{y}.csv", d, "bank_statement") for y, d in ((2024, "2024-12-28"), (2025, "2025-01-02"))]                     # two payments of a standing order
         S.mark_duplicates(order[:1], [order[1:]])
         self.assertEqual(order[0]["flags"], [])
+        photo, summer = f("donation", 150, "photo.jpg", ""), f("donation", 150, "2025.csv", "2025-06-03", "bank_statement")            # no day can be read on it
+        for line, n in ((f("donation", 150, "2025.csv", "2025-01-03", "bank_statement"), 0), (summer, 1)):
+            S.mark_duplicates([photo], [[line]])
+            self.assertEqual(len(S.usable([photo], False)), n)
         line = f("work_equipment", 60, "two_years.csv", "2024-12-18", "bank_statement")                                             # accepted in both years by hand
         S.mark_duplicates([line], [[{**line, "status": "ok"}]])
         self.assertEqual(line["flags"], ["other_year"])

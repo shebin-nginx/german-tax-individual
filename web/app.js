@@ -30,7 +30,7 @@ async function api(name, body) {
 function running(ok) {
   const off = $("#off"), was = off.hidden; off.hidden = ok;
   if (!ok) off.textContent = `Steuermappe is not running. ${dirty ? "Your last answers are not saved yet. " : ""}Start it again and leave this page open.`;
-  if (ok !== was) ok ? dirty && touch(turn) : ping();
+  if (ok !== was) ok ? (dirty && touch(turn), pollFolder().catch(() => {}), page === "rules" && draw()) : ping();
 }
 let beat = null;
 async function ping() {                                  // every minute, so that the program knows its page is open. Every 3 seconds while it does not answer
@@ -50,7 +50,7 @@ async function send() {
   const c = S.case, again = turn; dirty = turn = false;
   let v;
   try { v = await api("profile", { id: c.id, rev: c.rev, profile: c.profile }); }
-  catch (e) { if (!$("#off").hidden) { dirty = true; turn ||= again; running(false); } throw e; }
+  catch (e) { dirty = true; turn ||= again; if (!$("#off").hidden) running(false); throw e; }
   if (!S || S.case.id !== c.id) return;
   if (v.newer) { S = v; dirty = false; toast("These answers were changed in another window. This page shows the newest ones now. Please check your last entry."); return draw(); }
   v.case.profile = P(); S = v;
@@ -78,7 +78,7 @@ function field(o, k, label, opt = {}) {
   if (opt.type === "date") return h("label", {}, label, h("input", { type: "date", max: "9999-12-31", value: was, onblur: e => { if (!whole(e.target.value)) e.target.value = o[k] || ""; },
     oninput: e => { const v = e.target.value; if (whole(v)) { o[k] = v; touch(opt.redraw && v && v.slice(0, 4) !== was.slice(0, 4)); } } }));
   return h("label", {}, label, h("input", { type: amount ? "text" : opt.type || "text", inputmode: amount ? "decimal" : null, value: was, placeholder: opt.ph, min: opt.type === "number" ? 0 : null, step: opt.type === "number" ? "any" : null, max: opt.max,
-    oninput: e => { const v = amount ? plain(e.target.value) : e.target.value, bad = amount && !(Number(v) >= 0); e.target.classList.toggle("bad", bad); if (!bad) set(v); } }));
+    oninput: e => { const v = amount ? plain(e.target.value) : e.target.value, bad = (amount || opt.type === "number") && !(Number(v) >= 0); e.target.classList.toggle("bad", bad); if (!bad) set(v); } }));
 }
 const LANDS = "AF AL DZ AD AO AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI KH CM CA CV KY CF TD CL CN CO KM CG CD CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FO FJ FI FR GF PF GA GM GE DE GH GI GR GL GD GP GT GG GN GW GY HT HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NC NZ NI NE NG KP MK NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RU RW WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA KR SS ES LK KN LC VC SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TC TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW".split(" ");
 const land = new Intl.DisplayNames(["en"], { type: "region" }), COUNTRIES = LANDS.map(c => [c, land.of(c)]).sort((a, b) => (b[0] === "DE") - (a[0] === "DE") || a[1].localeCompare(b[1]));
@@ -128,14 +128,15 @@ function head() {
 async function quit() { await api("quit"); clearTimeout(beat); $("#app").replaceChildren(h("div", { class: "start" }, title("Steuermappe is closed", "You can close this window. Start the app again whenever you like; everything is saved."))); }
 function go(p) { if (p === "folder") return toFolder(); page = p; guideRows = null; draw(); window.scrollTo(0, 0); }
 // Not under a pressed mouse button: the click that ends a change of an amount would hit nothing.
-let down = 0;
+let down = 0, typing = null;                             // typing: an amount or a day is saved when its box is left, so it must not be drawn anew before
+addEventListener("keydown", e => typing = e.key === "Enter" ? null : e.target.closest(".edit input"), true);
 addEventListener("pointerdown", () => down = Date.now(), true); addEventListener("click", () => down = 0, true); addEventListener("pointerup", () => setTimeout(() => down = 0), true);
 function redraw() {                                      // and leave the cursor where it was
-  const all = () => [...document.querySelectorAll("#page input, #page select")], at = all().indexOf(document.activeElement);
-  draw(); if (at >= 0 && !down) all()[at]?.focus({ preventScroll: true });
+  const all = f => [...(f || $("#page") || document).querySelectorAll("input, select")].filter(e => f || !e.closest(".fact")), now = document.activeElement, f = now?.closest(".fact"), at = all(f).indexOf(now);
+  draw(); const to = f && document.getElementById(f.id); if (at >= 0 && !down && (to || !f)) all(to)[at]?.focus({ preventScroll: true });
 }
 function draw() {
-  if (Date.now() - down < 700) return void setTimeout(redraw, 40);
+  if (Date.now() - down < 700 || typing && typing === document.activeElement) return void setTimeout(redraw, 40);
   if (!$("nav")) $("#app").replaceChildren(h("div", { class: "shell" }, h("nav", { "aria-label": "Steps" }), h("main", {}, h("div", { class: "bar" }), h("div", { id: "page" }))));
   head(); $("#page").replaceChildren(...(page === "folder" ? folderPage() : page === "rules" ? rules() : PAGES[page][1]()).flat(9).filter(Boolean));
 }
@@ -242,7 +243,7 @@ function refSelect(f, on) {
 }
 const KAP = ["cap_income", "cap_stock_gain", "cap_stock_loss", "cap_loss"];
 function taxSelect(v, on) { return h("select", { "aria-label": "German tax withheld?", onchange: e => on(e.target.value) }, [["", "German tax withheld?"], ["yes", "German bank"], ["no", "No German tax"]].map(([k, t]) => { const x = h("option", { value: k }, t); x.selected = k === v; return x; })); }
-async function act(name, body) { take(await api(name, { id: id(), ...body })); draw(); }
+async function act(name, body) { take(await api(name, { id: id(), ...body })); redraw(); }
 const setFact = f => act("fact", { fact: f }).catch(draw);          // refused: show the value that is saved
 const dateBox = (v, label, on) => h("input", { "aria-label": label, type: "date", max: "9999-12-31", value: v, onblur: e => { const x = e.target.value; if (!whole(x)) e.target.value = v; else if (x !== v) on(x); } });
 function check() {
@@ -251,7 +252,7 @@ function check() {
   return [title("Check the amounts", "Only what you accept goes into the result. Compare each amount with the paper."),
     h("div", { class: "row between", style: "margin-bottom:14px" }, h("div", { class: "row" }, [["todo", "To check", "new"], ["ok", "Accepted", "ok"], ["no", "Left out", "no"]].map(([k, t, s]) => btn(`${t} (${all.filter(f => f.status === s).length})`, () => { filter = k; draw(); }, "mini" + (filter === k ? " on" : "")))),
       filter === "todo" && clean ? btn(`Accept ${clean} without warnings`, () => act("confirm_clean")) : null),
-    card(null, list.length ? list.map(f => h("div", { class: "fact " + (f.status === "no" ? "no" : "") },
+    card(null, list.length ? list.map(f => h("div", { id: "fact-" + f.id, class: "fact " + (f.status === "no" ? "no" : "") },
       h("div", {}, h("h3", {}, f.vendor || cat.cats[f.cat].label), h("div", { class: "small" }, f.quote && h("q", {}, f.quote), f.note && h("div", { class: "mute" }, f.note)), f.flags.map(x => h("span", { class: "tag " + FLAG[x][1] }, FLAG[x][0])), f.doc ? btn(`${f.doc}, p. ${f.page}`, () => api("show", { id: id(), file: f.doc }), "mini") : null),
       h("div", {}, h("div", { class: "amt" }, f.currency === "EUR" ? eur(f.amount) : `${f.amount} ${f.currency}`), h("div", { class: "row", style: "justify-content:flex-end;margin-top:6px" }, f.currency !== "EUR" && btn("Convert to EUR", () => act("convert", { fact: f.id }), "mini main"), f.status !== "ok" && !f.cat.endsWith("_unclear") && btn("Accept", () => setFact({ id: f.id, status: "ok" }), "mini main"), f.status !== "no" && btn("Leave out", () => setFact({ id: f.id, status: "no" }), "mini"), f.status !== "new" && btn("Undo", () => setFact({ id: f.id, status: "new" }), "mini"))),
       h("div", { class: "edit" }, catSelect(f.cat, v => setFact({ id: f.id, cat: v })), whoSelect(f.person, v => setFact({ id: f.id, person: v })),
@@ -299,5 +300,5 @@ async function start() {
 }
 if (location.pathname === "/") {
   start(); ping();
-  addEventListener("focus", () => lookAgain().catch(() => {})); document.addEventListener("visibilitychange", () => document.hidden && dirty && flush().catch(() => {}));
+  addEventListener("focus", () => lookAgain().catch(() => {})); document.addEventListener("visibilitychange", () => document.hidden && dirty && $("#off").hidden && flush().catch(() => {}));
 }
