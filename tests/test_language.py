@@ -38,6 +38,11 @@ class Table(unittest.TestCase):
             if en not in ("1st / 2nd / 3rd / each further child", "Annual Tax Act 2026 (Jahressteuergesetz 2026)", "Income tax reform 2027 (Einkommensteuerreformgesetz 2027)"):
                 self.assertEqual(digits(en), digits(de), en)
 
+    def test_a_german_text_is_not_taken_for_an_english_one(self):
+        """The page looks up what the program has put into German already: 'Kind' is a child there, not a kind of paper."""
+        known = {**TABLE["program"], **TABLE["page"]}
+        self.assertEqual({v: known[v] for v in known.values() if known.get(v, v) != v}, {})
+
     def test_a_text_with_values_finds_its_own_german(self):
         """Two texts can look alike, like 'maximum 5' and 'maximum 5 for 3 of 12 months'."""
         for en, de in TABLE["program"].items():
@@ -73,6 +78,10 @@ class Words(unittest.TestCase):
                        "§ 9(1) no. 6. 2025 is one part of 3600 EUR (Desk, bought 2025-07-02, 3 years of use)": "§ 9 Abs. 1 Nr. 6. 2025 ist ein Teil von 3600 EUR (Desk, gekauft 02.07.2025, 3 Nutzungsjahre)",
                        "  losses from shares": "  Verluste aus Aktien", "": "", " ": " "}.items():
             self.assertEqual(lang.german(en), de)
+
+    def test_german_notes_of_the_ai_stay(self):
+        for t in ("Gesamt: 3.840", "Einbehaltene Lohnsteuer (Zeile 4)", "Betreuungskosten Januar bis Dezember 2025, ohne Essensgeld; per Überweisung bezahlt", "Kita: 3.840; Essen 960,00 EUR", "Zeitraum 01.01.–31.12.2025."):
+            self.assertEqual(lang.german(t), t)
 
     def test_names_and_files_stay(self):
         for t in ("Kim Muster", "Rent, May 2025.pdf", "Tickets/Income tax (old).pdf p.3; entered by hand"):
@@ -136,7 +145,7 @@ class Both(unittest.TestCase):
     def test_the_page_and_the_program_say_the_same(self):
         js = "const localStorage = { getItem: () => 'de' };\n" + CODE["lang.js"].replace('"use strict";', "") + f"\nwords = {json.dumps(TABLE['program'])};\nconst n = 7;\n" + \
             "console.log(JSON.stringify([tr('2025-07-02'), tr('Income tax'), T`Tax rules for ${2025}, checked on ${'2026-12-22'}.`, T`${n} papers in your folder have no tax year yet`, dec(0.3)]));"
-        out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, check=True, timeout=30).stdout)
+        out = json.loads(subprocess.run(["node", "-"], input=js.encode("utf8"), capture_output=True, check=True, timeout=60).stdout)
         self.assertEqual(out, [*map(lang.german, ("2025-07-02", "Income tax", "Tax rules for 2025, checked on 2026-12-22.", "7 papers in your folder have no tax year yet")), "0,3"])
 
 

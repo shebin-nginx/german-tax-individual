@@ -951,7 +951,6 @@
 "Not for taxes": "Nicht für die Steuer",
 "Kind of paper": "Art der Unterlage",
 "Paper": "Unterlage",
-"Kind": "Art",
 "Yes, this is right": "Ja, das stimmt",
 "{} files the app cannot read": "{} Dateien, die die App nicht lesen kann",
 "tax-free up to {}": "steuerfrei bis {}",
@@ -1303,6 +1302,7 @@
 "Rhineland-Palatinate": "Rheinland-Pfalz",
 "Saxony-Anhalt": "Sachsen-Anhalt",
 "from {}": "ab {}",
-"before {}": "vor {}"
+"before {}": "vor {}",
+"Type": "Art"
 }
 }

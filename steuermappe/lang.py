@@ -60,8 +60,8 @@ def german(t):
         return f"{law(m[1])}. {german(m[2])}" if m else law(t)
     if t[:1].islower() and t[0].upper() + t[1:] in known:       # inside another sentence
         return known[t[0].upper() + t[1:]]
-    parts = CUT.split(t)
-    return "".join(x if n % 2 else german(x) for n, x in enumerate(parts)) if len(parts) > 1 else t
+    parts = CUT.split(t)                                        # 3.840 between other words: a German thousand in a note of the AI
+    return "".join(x if n % 2 or re.fullmatch(r"\d+\.\d{3}", x) else german(x) for n, x in enumerate(parts)) if len(parts) > 1 else t
 
 
 def tr(t):
