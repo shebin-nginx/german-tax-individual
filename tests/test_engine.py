@@ -323,6 +323,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(got({"birth": "2007-07-12"}, {"birth": "2025-11-05"}), ("for 9 of 12 months", False))
         self.assertEqual(got({"birth": "2004-03-10", "education": True, "months": "5"}, {"birth": "2025-09-05"}), ("for 5 of 12 months", True))           # nobody knows which five
 
+    def test_single_parent_increase_only_for_months_with_a_further_child(self):
+        def got(*kids):
+            r = E.assess(2025, {"status": "single", "single_parent": True, "children": [{"share": "1", **k} for k in kids]}, [f("wage_gross", 50000)])
+            return rec(r, "single_parent")
+        self.assertEqual(got({"birth": "2015-01-10"}, {"birth": "2017-01-10"}), -4500)
+        self.assertEqual(got({"birth": "2015-01-10"}, {"birth": "2025-10-05"}), -4320)          # 4260 and three months of 240
+        self.assertEqual(got({"birth": "2007-08-10"}, {"birth": "2025-09-05"}), -4260)          # one leaves, one comes: never two
+
     def test_benefits_count_less_the_unused_lump_sum(self):
         """§ 32b(2) no. 1"""
         r = E.assess(2025, {}, [f("other_income", 30000), f("benefit", 12000)])

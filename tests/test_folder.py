@@ -490,6 +490,20 @@ class ManyYears(Base):
                 store.forget("cases", c["id"])
             store.forget("folders", v["id"])
 
+    def test_a_paper_put_into_another_year_after_another_ai_failed(self):
+        self.lines("a.txt", ("work_equipment", 45, "2024-11-09"), ("work_equipment", 45, "2025-03-05"))
+        with self.by_lines():
+            v = self.open_and_read(2024, 2025)
+            with mock.patch.object(extract, "document", side_effect=RuntimeError("usage limit")):
+                self.again(v, 2025, model="opus")
+            v = self.to(v, "a.txt", 2024)
+            self.assertEqual(self.rows(v, 2024), [("45.00", "2024-11-09", "new"), ("45.00", "2025-03-05", "new", "year")])
+            self.assertEqual({y["year"]: y.get("read") for y in v["years"]}[2024], 1)
+            for p in (store.ROOT / "read").iterdir():                   # as after an update that reads better: nobody has read it yet
+                p.unlink()
+            v = self.to(v, "a.txt", 2024, 2025)
+            self.assertEqual({y["year"]: y.get("read") for y in v["years"]}, {2024: 0, 2025: 0})
+
     def test_a_paper_that_comes_back_a_second_time(self):
         self.lines("a.txt", ("work_equipment", 11, "2025-01-05"), ("work_equipment", 18, "2024-06-06"))
         self.lines("b.txt", ("work_equipment", 40, "2025-11-03"))

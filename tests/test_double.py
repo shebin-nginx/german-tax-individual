@@ -1,4 +1,4 @@
-import unittest
+import datetime as dt, unittest
 from decimal import Decimal as D
 from steuermappe import engine as E, extract as X, rates, server as S
 
@@ -79,9 +79,15 @@ class CountedOnce(unittest.TestCase):
         self.assertEqual([i["date"] for i in x if i["flags"]], ["2025-03-01"])
 
     def test_the_same_amount_every_week(self):
-        days = [f"2025-{m:02}-{d:02}" for m in (3, 4) for d in (4, 11, 18, 25)]
+        days = [(dt.date(2025, 3, 4) + dt.timedelta(7 * n)).isoformat() for n in range(8)]
         for kind in ("bank_statement", "invoice_or_receipt"):
             self.assertEqual(self.counted([f("childcare", 60, f"{d[:7] if kind == 'bank_statement' else d}.pdf", d, kind) for d in days]), 480, kind)
+
+    def test_a_bill_and_its_receipt_and_two_statements_of_one_payment(self):
+        self.assertEqual(self.counted([f("work_training", 90, "bill.pdf", "2025-03-03"), f("work_training", 90, "receipt.pdf", "2025-03-10")]), 90)
+        self.assertEqual(self.counted([f("insurance_other", 90, "month.pdf", "2025-04-17", "bank_statement"), f("insurance_other", 90, "year.csv", "2025-04-22", "bank_statement")]), 90)        # Easter in between
+        weeks = [f("childcare", 60, f"k{d}.pdf", f"2025-03-{d:02}") for d in (4, 11, 18)] + [f("childcare", 60, "bank.csv", f"2025-03-{d:02}", "bank_statement") for d in (6, 13, 20)]
+        self.assertEqual(self.counted(weeks), 180)
 
     def test_what_belongs_to_two_people_is_not_a_copy(self):
         both = [f("pension_ee", 8983.80, f"{p}.pdf", "2025-12-31", "annual_wage_statement", p) for p in "AB"]           # both earn more than the ceiling

@@ -595,7 +595,7 @@ class Calc:
                 # every month in which one of the children counts. Typed months can be any of the year, so they stay on their own
                 when = lambda c: {x for x in (range(13 - c["m"], 13) if c["age"] == 0 else range(1, c["m"] + 1)) if x >= died}
                 m = max(len(set().union(*(when(c) for c in k if c["age"] == 0 or c.get("months") in (None, "")))), *map(alone, k))
-                v = (p["single_parent"] + p["single_parent_more"] * (len(k) - 1)) * m / 12
+                v = (p["single_parent"] * m + p["single_parent_more"] * (sum(map(alone, k)) - m)) / 12      # the increase only for months with a further child
                 gde -= v
                 self.line("single_parent", "Single-parent relief", -v, "§ 24b", f"for {m} of 12 months" if m < 12 else "")
             if (died or len(self.kids) > 1) and (m if k else 0) < 13 - (died or 1) and any(c["age"] and c["m"] < 12 and c.get("months") not in (None, "") for c in self.kids):

@@ -46,7 +46,7 @@ def same_payment(a, b):
     if not x or not y:
         return True
     bank = [f.get("kind") == "bank_statement" for f in (a, b)]
-    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 3 if both <= TRANSFER or all(bank) else 6)       # money sent on two days was sent twice
+    return abs((x - y).days) <= (62 if bank[0] != bank[1] else 3 if both <= TRANSFER else 6 if all(bank) else 10)       # money sent on two days was sent twice
 
 
 WAGE = ("wage_", "pension_", "health_e", "care_e", "unemp_ee", "severance", "benefit")
@@ -95,10 +95,17 @@ def twins(live):
             return 10 ** 6
         bank = [g.get("kind") == "bank_statement" for g in (k, f)]
         return abs((x - y).days) * (3 if bank[0] != bank[1] and (x < y) == bank[0] else 1)
+    bills = {w: {day(f) for _, f in fs if f.get("kind") != "bank_statement"} for w, fs in equal.items()}
+
+    def same(k, f):                             # two bills a week apart and a third one a week before or after: somebody is paid every week
+        if not same_payment(k, f):
+            return False
+        x, y, week = *sorted(day(g) or dt.date.min for g in (k, f)), dt.timedelta(7)
+        return y - x != week or "bank_statement" in (k.get("kind"), f.get("kind")) or not any({x - week, y + week} & bills[w] for w in worth(k) & worth(f))
     group = {n: [(n, f)] for n, f in enumerate(live)}
-    for _, n, m in sorted({(apart(k, f), n, m) for fs in equal.values() for n, k in fs for m, f in fs if n < m and same_payment(k, f)}):
+    for _, n, m in sorted({(apart(k, f), n, m) for fs in equal.values() for n, k in fs for m, f in fs if n < m and same(k, f)}):
         a, b = group[n], group[m]
-        if a is not b and all(same_payment(k, f) for _, k in a for _, f in b):       # also: at most one amount per paper
+        if a is not b and all(same(k, f) for _, k in a for _, f in b):       # also: at most one amount per paper
             a += b
             group.update({x: a for x, _ in b})
     for n, f in enumerate(live):
@@ -232,7 +239,7 @@ def folder_view(fid):
             c = have[y]
             mark(c, list(have.values()))        # what is left out or accepted in one year changes the next one
             facts = refresh(c)
-            d.update(case=c["id"], read=sum(v["state"] == "read" and (x["files"].get(k) or {}).get("sha") == v["sha"] for k, v in c["docs"].items()), open=sum(f["status"] == "new" for f in facts),
+            d.update(case=c["id"], read=sum(v["state"] == "read" and all((x["files"].get(k) or {}).get(a) == v.get(a) for a in ("sha", "years")) for k, v in c["docs"].items()), open=sum(f["status"] == "new" for f in facts),
                      refund=engine.assess(y, c["profile"], usable(facts, False))["refund"] if facts else None)
         ys.append(d)
     plan = sorter.plan(x)
@@ -333,6 +340,9 @@ def sync(x, newer={}):
     """Make every tax year of the folder fit the current list of files: moved, renamed, deleted, or put into another year. newer: {a file that was saved again: its new content}."""
     where = {f["sha"]: rel for rel, f in sorted(x["files"].items()) if f["sha"] and not f.get("copy_of")}
     cs = store.cases(x["folder"])
+    readers = {}                                # {paper: who has read it so far}
+    for d in (d for c in cs for d in c["docs"].values() if d.get("by")):
+        readers.setdefault(d["sha"], []).append(d["by"])
     for before, sha in newer.items():              # saved again: what was decided in a year it is not in now goes along as a question
         for c in cs:
             if before in c.get("aside", {}):
@@ -367,9 +377,12 @@ def sync(x, newer={}):
         if c["runtime"]:                        # papers that were read before and belong here now
             for rel, f in x["files"].items():
                 if belongs(f, c["year"]) and f["sha"]:
-                    res = store.cached(extract.key(f["sha"], c["runtime"], c["model"]))
-                    if res:
-                        put(cs, c, rel, f["sha"], res, f"{c['runtime']} {c['model']}", f["years"])
+                    moved = (c["docs"].get(rel) or {}).get("years") != f["years"]
+                    for by in (f"{c['runtime']} {c['model']}", *(readers.get(f["sha"], []) if moved else [])):      # the AI chosen last may have failed on it: then what another one read
+                        res = store.cached(extract.key(f["sha"], *by.split(" ", 1)))
+                        if res:
+                            put(cs, c, rel, f["sha"], res, by, f["years"])
+                            break
     for c in cs:
         mark(c, cs)
         store.save(c)
