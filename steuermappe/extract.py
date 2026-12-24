@@ -1,7 +1,7 @@
 """Document -> facts. The model only reads; it never calculates tax or decides what counts."""
 import datetime as dt, hashlib, json, re, tempfile
 from pathlib import Path
-from . import documents, rulebook, runtimes
+from . import documents, lang, rulebook, runtimes
 from .sorter import GROUPS
 from .catalog import C, OFFICE, cats
 from .engine import child_key
@@ -95,6 +95,7 @@ def document(path, rel, runtime, model):
             pics = use_img if n == 1 else []
             if part and pics:
                 head += "Its scanned pages are pictures, the other pages are the text below.\n"
+            head += lang.please("doc_type, summary and note")
             body = f"<document>\n{part}\n</document>" if part else ""
             a = runtimes.ask(runtime, model, system(C), head + body, schema(C), w, pics)
             out["kind"] = out["kind"] or str(a.get("kind") or "other")
@@ -270,7 +271,8 @@ Only lawful, honest deductions of money really spent. Name the paragraph of the 
 
 
 def review(runtime, model, payload):
-    a = runtimes.ask(runtime, model, REVIEW, json.dumps(payload, ensure_ascii=False), REVIEW_SCHEMA)
+    how = REVIEW.replace("Plain, short English; give the German term in brackets.", "Write plain, short German and say Sie to the reader.") if lang.now() == "de" else REVIEW
+    a = runtimes.ask(runtime, model, how, json.dumps(payload, ensure_ascii=False), REVIEW_SCHEMA)
     return {"questions": a.get("questions") or [], "ideas": a.get("ideas") or []}
 
 
@@ -291,6 +293,6 @@ def sort_one(path, rel, runtime, model):
         img, text = (r["images"][:3], r["typed"]) if runtime != "ollama" else ([], r["text"])
         if not img and not text.strip():
             raise ValueError("No text found in this file")
-        a = runtimes.ask(runtime, model, SORT, f"File name and folder: {rel}\n" + (f"<document>\n{text[:8000]}\n</document>" if text.strip() else ""), SORT_SCHEMA, w, img)
+        a = runtimes.ask(runtime, model, SORT, f"File name and folder: {rel}\n" + lang.please("why") + (f"<document>\n{text[:8000]}\n</document>" if text.strip() else ""), SORT_SCHEMA, w, img)
     ys = sorted({int(y) for y in a.get("years") or [] if str(y).isdigit()})
     return {"years": ys, "group": a["group"] if a.get("tax_paper", True) else "none", "why": str(a.get("why") or "")[:160]}

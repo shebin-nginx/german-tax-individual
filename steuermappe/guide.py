@@ -2,7 +2,7 @@
 import csv, html, io
 from collections import defaultdict
 from decimal import Decimal as D
-from . import engine as E, rulebook
+from . import engine as E, lang, rulebook
 from .catalog import NO_EFFECT, cats
 
 
@@ -108,28 +108,36 @@ def basis(year):
     return f"Tax rules for {year}, checked on {r.checked}." + (f" They can still change: {r.open}" if r.open else "")
 
 
+def shown(rs):
+    """The rows in the chosen language. A name stays as it is."""
+    return [{k: lang.tr(str(v)) for k, v in r.items()} for r in rs]
+
+
 def to_csv(rs):
     b = io.StringIO()
     w = csv.writer(b, delimiter=";")
-    w.writerow(["Form", "Person", "Field", "Value", "Proof", "Note"])
+    w.writerow([lang.tr(x) for x in ("Form", "Person", "Field", "Value", "Proof", "Note")])
     safe = lambda v: "'" + v if v[:1] in tuple("=+-@\t") and not v.replace("-", "", 1).replace(".", "", 1).isdigit() else v
     for r in rs:
-        w.writerow([safe(str(r[k])) for k in ("form", "person", "field", "value", "proof", "note")])
+        w.writerow([lang.tr(safe(str(r[k]))) for k in ("form", "person", "field", "value", "proof", "note")])
     return "\ufeff" + b.getvalue()
 
 
 def to_html(year, rs, res, open_items):
-    e = html.escape
-    t = "".join(f"<tr><td>{e(r['form'])}</td><td>{e(r['person'])}</td><td>{e(r['field'])}</td><td class=n>{e(r['value'])}</td><td>{e(r['proof'])}</td><td>{e(r['note'])}</td></tr>" for r in rs)
-    c = "".join(f"<tr><td>{e(l['label'])}</td><td class=n>{e(l['amount'])}</td><td>{e(l['law'])}</td><td>{e(l['note'])}</td></tr>" for l in res["lines"])
-    w = "".join(f"<li>{e(x)}</li>" for x in res["warnings"])
-    money = lambda v: f"{'refund' if E.d(v) >= 0 else 'payment due'} of {abs(E.d(v))} EUR"
+    e, tr, refund = html.escape, lang.tr, E.d(res["refund"])
+    row = lambda cells, tag="td": "<tr>" + "".join(f"<{tag}{' class=n' if n else ''}>{e(tr(str(x)))}</{tag}>" for n, x in cells) + "</tr>"
+    money = lambda v: f"{'a refund' if E.d(v) >= 0 else 'a payment due'} of {abs(E.d(v))} EUR"
     apart = res.get("better") == "separate"
-    return f"""<!doctype html><meta charset=utf-8><title>Tax return {year}: entry sheet</title>
+    left = {0: "", 1: "1 open item is not in here."}.get(open_items, f"{open_items} open items are not in here.")
+    title = e(tr(f"Tax return {year}: entry sheet"))
+    entries = "".join(row([(k == "value", r[k]) for k in ("form", "person", "field", "value", "proof", "note")]) for r in rs)
+    lines = "".join(row([(0, l["label"]), (1, l["amount"]), (0, l["law"]), (0, l["note"])]) for l in res["lines"])
+    better = tr(f"Two separate returns are better in this estimate: {money(res['separate_refund'])} in total. Filing together gives {money(refund)}.") if apart else ""
+    return f"""<!doctype html><html lang={lang.now() or "en"}><meta charset=utf-8><title>{title}</title>
 <style>body{{font:13px/1.45 -apple-system,sans-serif;margin:32px;color:#1c2523}}table{{border-collapse:collapse;width:100%;margin:12px 0 28px}}td,th{{border-bottom:1px solid #d5dbd8;padding:5px 8px;text-align:left;vertical-align:top}}.n{{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}}</style>
-<h1>Tax return {year}: entry sheet</h1><p>Confirmed items only. {open_items} open {"item is" if open_items == 1 else "items are"} not in here. Estimate, not a tax bill and not tax advice.</p>
-<p>{e(basis(year))}</p>
-<h2>What to enter</h2><table><tr><th>Form<th>Person<th>Field<th>Value (EUR)<th>Proof<th>Note</tr>{t}</table>
-{f'<p><b>Two separate returns are better in this estimate: {money(res["separate_refund"])} in total. Filing together gives a {money(res["refund"])}.</b></p>' if apart else ''}
-<h2>Calculation{' if you file together' if apart else ''}</h2><table>{c}<tr><th>Estimated {'refund' if E.d(res['refund']) >= 0 else 'payment due'}<th class=n>{abs(E.d(res['refund']))}<th><th></tr></table>
-{'<h2>Not covered or to check</h2><ul>' + w + '</ul>' if w else ''}"""
+<h1>{title}</h1><p>{" ".join(e(tr(x)) for x in ("Accepted items only.", left, "Estimate, not a tax bill and not tax advice.") if x)}</p>
+<p>{e(tr(basis(year)))}</p>
+<h2>{e(tr("What to enter"))}</h2><table>{row([(x[:5] == "Value", x) for x in ("Form", "Person", "Field", "Value (EUR)", "Proof", "Note")], "th")}{entries}</table>
+{f"<p><b>{e(better)}</b></p>" if apart else ""}
+<h2>{e(tr("Calculation if you file together" if apart else "Calculation"))}</h2><table>{lines}{row([(0, "Estimated refund" if refund >= 0 else "Estimated payment"), (1, abs(refund)), (0, ""), (0, "")], "th")}</table>
+{f"<h2>{e(tr('Not covered, or check this'))}</h2><ul>" + "".join(f"<li>{e(tr(x))}</li>" for x in res["warnings"]) + "</ul>" if res["warnings"] else ""}"""

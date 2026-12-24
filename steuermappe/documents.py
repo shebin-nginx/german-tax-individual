@@ -357,7 +357,7 @@ def read(path, workdir):
     note = f"Only the first {MAX_PAGES} of {scans} scanned pages were read. Split the file." if scans > MAX_PAGES else ""
     names = mail(path)[1] if ext == ".eml" else []
     if names:
-        note = f"Not read: the {'attachment' if len(names) == 1 else 'attachments'} {', '.join(names)}. Save {'it as a file' if len(names) == 1 else 'them as files'} in the folder."
+        note = f"Not read: the attachment {names[0]}. Save it as a file in the folder." if len(names) == 1 else f"Not read: the attachments {', '.join(names)}. Save them as files in the folder."
     return {"text": "\n".join(t for t in (typed, ocr(workdir, imgs) if imgs else "") if t), "typed": typed, "images": imgs, "pages": pages, "note": note}
 
 

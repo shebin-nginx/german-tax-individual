@@ -77,6 +77,8 @@ def main(program):
                 time.sleep(0.2)
                 v = api("folder", id=v["id"])
             assert {y["year"]: y["files"] for y in v["years"]} == {2024: 1, 2025: 1}, v
+            api("language", lang="de")
+            assert "Lohn und Gehalt" in str(api("folder", id=v["id"])["groups"]) and b"Lohn und Gehalt" in o.open(base + "/de.json", timeout=30).read()
             v = api("sort", id=v["id"])
             names = sorted(str(f.relative_to(papers)).replace(os.sep, "/") for f in papers.rglob("*") if f.is_file())
             print(names)

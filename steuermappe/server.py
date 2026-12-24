@@ -4,7 +4,7 @@ from decimal import Decimal as D
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import documents, rates, engine, extract, gaps, guide, rulebook, runtimes, sorter, spec, store, update
+from . import documents, rates, engine, extract, gaps, guide, lang, rulebook, runtimes, sorter, spec, store, update
 from .catalog import C, NO_EFFECT, OFFICE, cats
 
 HOME = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -217,7 +217,7 @@ def office(facts, res):
         if fs:
             theirs = engine.d(fs[-1]["amount"])
             here = engine.d(mine.get(line) or 0)
-            out.append({"label": C[k][0].replace("Tax assessment: ", "").capitalize(), "office": str(theirs), "app": str(here), "diff": str(here - theirs)})
+            out.append({"label": C[k][0].removeprefix("Tax assessment: ").capitalize(), "office": str(theirs), "app": str(here), "diff": str(here - theirs)})
     return out
 
 
@@ -483,9 +483,16 @@ def reader(b):
 
 
 def a_start(b):
+    if not lang.now() and b.get("lang") in ("en", "de"):        # the first time: the language of the browser
+        lang.choose(b["lang"])
     ys = rulebook.years()
-    return {"runtimes": runtimes.available(), "years": ys, "recent": store.recent(), "today": dt.date.today().isoformat(),
+    return {"lang": lang.now() or "en", "runtimes": runtimes.available(), "years": ys, "recent": store.recent(), "today": dt.date.today().isoformat(),
             "deadlines": {y: rulebook.get(y).dates for y in ys}, "place": {"darwin": "Mac", "win32": "PC"}.get(sys.platform, "computer"), "app": SERVER.get("app", False)}
+
+
+def a_language(b):
+    lang.choose(b.get("lang"))
+    return {}
 
 
 def a_ping(b):
@@ -501,7 +508,7 @@ def a_quit(b):
 
 def a_pick(b):
     """The system's own window to choose a folder. If there is none, the person types the path."""
-    title = "Choose the folder with your tax documents"
+    title = lang.tr("Choose the folder with your tax documents")
     try:
         if sys.platform == "darwin":
             r = documents.run(["osascript", "-e", "activate", "-e", f'POSIX path of (choose folder with prompt "{title}")'], 600)
@@ -879,17 +886,17 @@ def a_review(b):
 def a_guide(b):
     c = need(b)
     fx = usable(refresh(c), True)
-    return {"rows": guide.rows(c["year"], c["profile"], fx, engine.assess(c["year"], c["profile"], fx))}
+    return {"rows": guide.shown(guide.rows(c["year"], c["profile"], fx, engine.assess(c["year"], c["profile"], fx)))}
 
 
 def a_catalog(b):
     R = rulebook.get(int(b["year"]))
-    return {"cats": {k: {"label": v[0], "group": v[1], "form": v[2], "law": v[3], "hint": v[4]} for k, v in cats(R).items()},
+    return {"cats": {k: {"label": v[0], "group": lang.tr(v[1]), "form": v[2], "law": v[3], "hint": v[4]} for k, v in cats(R).items()},
             "topics": [{"id": t[0], "q": t[1], "look": t[3]} for t in gaps.topics(R)]}
 
 
 ACTIONS = {k[2:]: v for k, v in globals().items() if k.startswith("a_") and callable(v)}
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -918,7 +925,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         export = u.path in ("/export.html", "/export.csv")
         if not self.allowed(q.get("key", "") if export else None):
-            return self.send(403, "Start Steuermappe again to get a new link.", "text/plain")
+            return self.send(403, lang.tr("Start Steuermappe again to get a new link."), "text/plain")
         if export:
             try:
                 c = need(q)
@@ -929,7 +936,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, guide.to_csv(rs), "text/csv", [("Content-Disposition", f"attachment; filename=tax-{c['year']}.csv")])
                 return self.send(200, guide.to_html(c["year"], rs, res, sum(f["status"] == "new" for f in c["facts"])), "text/html")
             except ValueError as e:
-                return self.send(400, str(e), "text/plain")
+                return self.send(400, lang.tr(str(e)), "text/plain")
         p = WEB / {"/": "index.html"}.get(u.path, u.path[1:])
         if p.parent != WEB or not p.is_file():
             return self.send(404, "Not found", "text/plain")
@@ -946,11 +953,11 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             if n > 5_000_000:
                 raise ValueError("Request too large")
-            self.send(200, json.dumps(fn(json.loads(self.rfile.read(n) or b"{}")), ensure_ascii=False))
+            self.send(200, json.dumps(lang.say(fn(json.loads(self.rfile.read(n) or b"{}"))), ensure_ascii=False))
         except KeyError as e:
-            self.send(400, json.dumps({"error": f"Missing: {e}"}))
+            self.send(400, json.dumps(lang.say({"error": f"Missing: {e}"})))
         except (ValueError, runtimes.RuntimeFailed) as e:
-            self.send(400, json.dumps({"error": str(e) or type(e).__name__}))
+            self.send(400, json.dumps(lang.say({"error": str(e) or type(e).__name__})))
         except Exception as e:
             self.send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}))
 

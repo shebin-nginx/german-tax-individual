@@ -4,6 +4,9 @@ A German income tax helper that runs on your own computer (macOS, Windows, Linux
 many years. The app sorts them by year and kind, reads the years you tick with the AI you choose, asks what is missing,
 estimates the tax and shows ways to save. It never files anything.
 
+The app speaks **English and German**: choose at the top of the first page or at the bottom of the menu, at any time.
+*Die App gibt es auf Deutsch: einfach auf der ersten Seite oder unten im Menü „Deutsch“ wählen.*
+
 ## Install
 Installers are built and tried out by GitHub Actions for every change: open **Actions**, the newest green run, **Artifacts**.
 They are not signed, so macOS and Windows warn at the first start (macOS: System Settings, Privacy & Security, Open Anyway).
@@ -30,6 +33,10 @@ Your decisions stay with a paper when it is renamed, moved, saved again, put int
 amounts changed, or it is now in another year, the app asks you again.
 
 What you paid counts in the year you paid it. A bill of December counts in December until a paper shows that it was paid in January.
+
+**Languages:** the program thinks and stores in English and puts its texts into German on their way to the page (`lang.py`, `web/lang.js`,
+table `web/de.json`). In German the AI is asked for German notes. These keep the language they were written in: notes of papers read before a
+switch, and rules looked up by the AI. The folders on disk always have English names.
 
 ## Tax rules of a year
 Rules are data, one file per year (2018 to 2027). Every amount carries its sentence of the law and a link to the official text

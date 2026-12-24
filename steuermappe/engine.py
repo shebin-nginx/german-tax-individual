@@ -5,6 +5,7 @@ Every amount and percentage that a law can change comes from the rule file of th
 from decimal import Decimal as D, ROUND_CEILING, ROUND_FLOOR
 import datetime as dt
 from . import rulebook as R
+from .catalog import C
 
 Z = D(0)
 
@@ -730,10 +731,10 @@ class Calc:
             if f["cat"] == "work_equipment" and d(f["amount"]) > gwg and not i(f.get("years")):
                 self.warn.append(f"{f.get('vendor') or 'Work equipment'} ({f['amount']} EUR) is above {gwg} EUR incl. VAT. Unless it is a computer, set the years of use to spread it.")
             if f["cat"].startswith("rent_") and str(f.get("ref") or "") not in {str(h.get("id") or n) for n, h in enumerate(self.pr.get("homes") or []) if h.get("use") == "let"}:
-                self.warn.append(f"Rental item {f.get('vendor') or f['cat']} ({f['amount']} EUR) is not linked to a let property, so it is not counted.")
+                self.warn.append(f"Rental item {f.get('vendor') or C[f['cat']][0]} ({f['amount']} EUR) is not linked to a let property, so it is not counted.")
                 self.counts[left] = Z
             if f["cat"] in ("childcare", "school_fee") and f.get("person") not in {c["key"] for c in self.kids}:
-                self.warn.append(f"{f.get('vendor') or f['cat']} ({f['amount']} EUR) is not linked to a child, so it is not counted.")
+                self.warn.append(f"{f.get('vendor') or C[f['cat']][0]} ({f['amount']} EUR) is not linked to a child, so it is not counted.")
                 self.counts[left] = Z
             if f["cat"] == "support" and str(f.get("ref") or "") not in {str(r.get("id") or n) for n, r in enumerate(self.pr.get("support") or [])}:
                 self.warn.append(f"Transfer of {f['amount']} EUR is not linked to a supported relative, so it is not counted.")

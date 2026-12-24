@@ -188,7 +188,7 @@ def scan(folder, tick=lambda done, total: None, stop=lambda: False):
         list(ex.map(one, files))
     closed, left = tuple(s["file"] + "/" for s in skipped), [r for r in files if r not in out]
     if left:
-        skipped.append({"file": f"{len(left)} more files", "why": "not looked at, because you pressed Stop. Open the folder again to go on"})
+        skipped.append({"file": "", "why": f"{len(left)} more files were not looked at, because you pressed Stop. Open the folder again to go on"})
     for rel, x in old["files"].items():
         if rel not in out and (rel in left or rel.startswith(closed)):
             out[rel] = {k: v for k, v in x.items() if k != "copy_of"}
